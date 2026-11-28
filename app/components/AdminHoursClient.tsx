@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { DatePicker } from "./DatePicker";
 import { Loader2, CalendarDays, RefreshCw, Search } from "lucide-react";
 
 type PersonRow = {
@@ -111,11 +112,11 @@ export function AdminHoursClient({ meId }: { meId: string }) {
       <div className="flex flex-wrap items-end gap-3">
         <div className="space-y-1">
           <Label htmlFor="ah-from" className="text-xs">From</Label>
-          <Input id="ah-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="h-9 w-auto" />
+          <DatePicker id="ah-from" value={from} onChange={setFrom} className="h-9" />
         </div>
         <div className="space-y-1">
           <Label htmlFor="ah-to" className="text-xs">To</Label>
-          <Input id="ah-to" type="date" value={to} onChange={(e) => setTo(e.target.value)} className="h-9 w-auto" />
+          <DatePicker id="ah-to" value={to} onChange={setTo} className="h-9" />
         </div>
         <div className="space-y-1 min-w-[10rem] flex-1">
           <Label htmlFor="ah-q" className="text-xs">Search person</Label>

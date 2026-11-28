@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { DatePicker } from "./DatePicker";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -610,12 +611,12 @@ export function TasksClient({
           <div className="space-y-3">
             <div className="space-y-2">
               <Label htmlFor="log-date">Date</Label>
-              <Input
+              <DatePicker
                 id="log-date"
-                type="date"
                 max={todayIST()}
                 value={logDate}
-                onChange={(e) => setLogDate(e.target.value)}
+                onChange={setLogDate}
+                className="h-9 w-full"
               />
               <p className="text-xs text-muted-foreground">
                 {logDate === todayIST()
@@ -772,11 +773,12 @@ export function TasksClient({
               {editRecurrence === "ONE_TIME" && (
                 <div className="space-y-2">
                   <Label htmlFor="edit-specific">Due date</Label>
-                  <Input
+                  <DatePicker
                     id="edit-specific"
-                    type="date"
                     value={editSpecificDate}
-                    onChange={(e) => setEditSpecificDate(e.target.value)}
+                    onChange={setEditSpecificDate}
+                    placeholder="Pick due date"
+                    className="h-9 w-full"
                   />
                 </div>
               )}

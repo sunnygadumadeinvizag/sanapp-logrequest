@@ -4,8 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import { apiPath } from "sanapp-common-ui";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { DatePicker } from "./DatePicker";
 import { Loader2, Ticket, ListTodo, CalendarDays, RefreshCw } from "lucide-react";
 
 type HoursEntry = {
@@ -142,11 +142,11 @@ export function HoursSummaryClient({
         )}
         <div className="space-y-1">
           <Label htmlFor="hs-from" className="text-xs">From</Label>
-          <Input id="hs-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="h-9 w-auto" />
+          <DatePicker id="hs-from" value={from} onChange={setFrom} className="h-9" />
         </div>
         <div className="space-y-1">
           <Label htmlFor="hs-to" className="text-xs">To</Label>
-          <Input id="hs-to" type="date" value={to} onChange={(e) => setTo(e.target.value)} className="h-9 w-auto" />
+          <DatePicker id="hs-to" value={to} onChange={setTo} className="h-9" />
         </div>
         <Button size="sm" variant="outline" onClick={load} disabled={busy}>
           {busy ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="mr-1 h-3.5 w-3.5" />}

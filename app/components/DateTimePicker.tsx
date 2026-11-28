@@ -64,7 +64,7 @@ export function DateTimePicker({
             mode="single"
             selected={selected}
             defaultMonth={selected}
-            onSelect={(d) => {
+              onSelect={(d) => {
               if (d) {
                 const y = d.getFullYear();
                 const mo = String(d.getMonth() + 1).padStart(2, "0");
@@ -73,7 +73,7 @@ export function DateTimePicker({
                 setOpen(false);
               }
             }}
-            initialFocus
+            autoFocus
           />
         </PopoverContent>
       </Popover>

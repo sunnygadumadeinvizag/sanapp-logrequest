@@ -4,8 +4,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiPath } from "sanapp-common-ui";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { DatePicker } from "./DatePicker";
 import {
   Dialog,
   DialogContent,
@@ -186,11 +186,11 @@ export function HoursCalendarClient({
       <div className="flex flex-wrap items-end gap-3">
         <div className="space-y-1">
           <Label htmlFor="hc-from" className="text-xs">From</Label>
-          <Input id="hc-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="h-8 w-auto text-xs" />
+          <DatePicker id="hc-from" value={from} onChange={setFrom} className="h-8 text-xs" />
         </div>
         <div className="space-y-1">
           <Label htmlFor="hc-to" className="text-xs">To</Label>
-          <Input id="hc-to" type="date" value={to} onChange={(e) => setTo(e.target.value)} className="h-8 w-auto text-xs" />
+          <DatePicker id="hc-to" value={to} onChange={setTo} className="h-8 text-xs" />
         </div>
         <a
           href={apiPath(

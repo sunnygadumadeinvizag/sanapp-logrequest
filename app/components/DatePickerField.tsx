@@ -34,13 +34,19 @@ export function DatePickerField({
   clearable?: boolean;
 }) {
   const [value, setValue] = useState(defaultValue);
+  const [open, setOpen] = useState(false);
   const selected = parseYmd(value);
   return (
     <div className="flex items-center gap-1">
-      <input id={id} type="hidden" name={name} value={value} />
-      <Popover>
+      <input type="hidden" name={name} value={value} />
+      <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
-          <Button type="button" variant="outline" className="h-8 justify-start px-2.5 text-xs font-normal">
+          <Button
+            id={id}
+            type="button"
+            variant="outline"
+            className="h-9 justify-start px-2.5 text-sm font-normal"
+          >
             <CalendarIcon className="mr-1.5 h-3.5 w-3.5 shrink-0 opacity-60" />
             {selected ? (
               format(selected, "EEE, dd MMM yyyy")
@@ -60,12 +66,22 @@ export function DatePickerField({
               const mo = String(d.getMonth() + 1).padStart(2, "0");
               const day = String(d.getDate()).padStart(2, "0");
               setValue(`${y}-${mo}-${day}`);
+              setOpen(false);
             }}
-            initialFocus
+            autoFocus
           />
           {clearable && value ? (
-            <div className="border-t p-1">
-              <Button type="button" variant="ghost" size="sm" className="w-full" onClick={() => setValue("")}>
+            <div className="border-t border-border p-1">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="w-full"
+                onClick={() => {
+                  setValue("");
+                  setOpen(false);
+                }}
+              >
                 <X className="mr-1 h-3 w-3" /> Clear
               </Button>
             </div>

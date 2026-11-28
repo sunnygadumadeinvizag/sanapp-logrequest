@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { DatePicker } from "./DatePicker";
 import { Textarea } from "@/components/ui/textarea";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
@@ -626,12 +627,12 @@ export function TaskDetailClient({ initialTask, meId }: { initialTask: Task; meI
           <div className="space-y-3">
             <div className="space-y-2">
               <Label htmlFor="td-date">Date</Label>
-              <Input
+              <DatePicker
                 id="td-date"
-                type="date"
                 max={todayIST()}
                 value={logDate}
-                onChange={(e) => setLogDate(e.target.value)}
+                onChange={setLogDate}
+                className="h-9 w-full"
               />
               <p className="text-xs text-muted-foreground">
                 {logDate === todayIST()

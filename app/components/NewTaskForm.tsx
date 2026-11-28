@@ -6,6 +6,7 @@ import { apiPath } from "sanapp-common-ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { DatePicker } from "./DatePicker";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -181,11 +182,12 @@ export function NewTaskForm({
         {recurrence === "ONE_TIME" && (
           <div className="space-y-1.5">
             <Label htmlFor="specific-date">Due date *</Label>
-            <Input
+            <DatePicker
               id="specific-date"
-              type="date"
               value={specificDate}
-              onChange={(e) => setSpecificDate(e.target.value)}
+              onChange={setSpecificDate}
+              placeholder="Pick due date"
+              className="h-9 w-full"
             />
           </div>
         )}
