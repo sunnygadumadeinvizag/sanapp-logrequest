@@ -10,6 +10,8 @@ import { Badge } from "@/components/ui/badge";
 
 export const dynamic = "force-dynamic";
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export default async function RequestDetailPage({
   params,
 }: {
@@ -24,6 +26,7 @@ export default async function RequestDetailPage({
       </AppShell>
     );
   }
+  if (!UUID_RE.test(id)) notFound();
 
   const r = await prisma.request.findUnique({
     where: { id },

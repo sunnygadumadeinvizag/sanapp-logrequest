@@ -145,7 +145,7 @@ export function SearchableSelect({
       <PopoverContent
         align="start"
         className={cn(
-          "w-[var(--radix-popover-trigger-width)] min-w-[12rem] overflow-hidden rounded-md border p-0 shadow-md",
+          "w-[var(--radix-popover-trigger-width)] min-w-[12rem] overflow-hidden rounded-md border border-border p-0 shadow-md",
           contentClassName
         )}
         onOpenAutoFocus={(event) => {

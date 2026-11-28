@@ -1,3 +1,5 @@
+import type { LucideIcon } from "lucide-react";
+import { Activity, ArrowRight, BarChart3, CheckSquare, Clock, PieChart, Tags, Ticket, Users } from "lucide-react";
 import { currentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { AppShell } from "@app/components/AppShell";
@@ -35,22 +37,30 @@ export default async function AdminPage() {
     primaryRole: me.primaryRole ?? "",
   };
 
+  const managementLinks = [
+    { href: "/admin/categories", title: "Categories & POCs", desc: "who may raise requests, POC queue order", icon: Tags },
+    { href: "/admin/tracking", title: "Full Tracking", desc: "filter every request, user and POC workload", icon: BarChart3 },
+    { href: "/admin/analytics/users", title: "Tracking: Users", desc: "who raised what, solved counts, work time", icon: Users },
+    { href: "/admin/analytics/categories", title: "Tracking: Categories", desc: "raised vs solved per category and sub-category", icon: PieChart },
+    { href: "/admin/tasks", title: "Task Oversight", desc: "recurring tasks, due/missed/completed across all users", icon: CheckSquare },
+  ];
+
   return (
     <AppShell me={session} active="admin" sidebarItems={[]}>
       <h1 className="iipe-page-title">App Admin Console</h1>
       <p className="iipe-page-sub">Complete tracking of everything — categories, POCs, users and requests.</p>
 
       <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat label="Users" value={users} sub={`${pocs} POCs / admins`} />
-        <Stat label="Total requests" value={open + assigned + inProgress + pending + resolved + closed + cancelled} />
-        <Stat label="Total work logged" value={fmtMinutes(minutes._sum.totalWorkMinutes ?? 0)} />
-        <Stat label="Open & in-flight" value={open + assigned + inProgress + pending} />
+        <Stat label="Users" value={users} sub={`${pocs} POCs / admins`} icon={Users} />
+        <Stat label="Total requests" value={open + assigned + inProgress + pending + resolved + closed + cancelled} icon={Ticket} />
+        <Stat label="Total work logged" value={fmtMinutes(minutes._sum.totalWorkMinutes ?? 0)} icon={Clock} />
+        <Stat label="Open & in-flight" value={open + assigned + inProgress + pending} icon={Activity} />
       </div>
 
       <div className="mt-6 grid gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader><CardTitle className="text-sm">Requests by status</CardTitle></CardHeader>
-          <CardContent className="space-y-2">
+          <CardContent className="space-y-2.5">
             {[
               ["OPEN", open],
               ["ASSIGNED", assigned],
@@ -60,9 +70,9 @@ export default async function AdminPage() {
               ["CLOSED", closed],
               ["CANCELLED", cancelled],
             ].map(([k, v]) => (
-              <div key={k as string} className="flex items-center justify-between text-sm">
-                <span>{STATUS_LABELS[k as string] ?? k}</span>
-                <a href={apiPath(`/admin/tracking?status=${k}`)} className="font-semibold text-primary hover:underline">{v}</a>
+              <div key={k as string} className="flex items-center justify-between rounded-md px-2 py-1 text-sm hover:bg-muted/40">
+                <span className="text-muted-foreground">{STATUS_LABELS[k as string] ?? k}</span>
+                <a href={apiPath(`/admin/tracking?status=${k}`)} className="font-semibold text-primary tabular-nums hover:underline">{v}</a>
               </div>
             ))}
           </CardContent>
@@ -71,21 +81,27 @@ export default async function AdminPage() {
         <Card>
           <CardHeader><CardTitle className="text-sm">Management</CardTitle></CardHeader>
           <CardContent className="space-y-2">
-            <a href={apiPath("/admin/categories")} className="block rounded-md border p-3 text-sm font-medium no-underline hover:bg-muted/40 hover:no-underline">
-              Categories &amp; POCs — who may raise requests, POC queue order
-            </a>
-            <a href={apiPath("/admin/tracking")} className="block rounded-md border p-3 text-sm font-medium no-underline hover:bg-muted/40 hover:no-underline">
-              Full Tracking — filter every request, user and POC workload
-            </a>
-            <a href={apiPath("/admin/analytics/users")} className="block rounded-md border p-3 text-sm font-medium no-underline hover:bg-muted/40 hover:no-underline">
-              Tracking: Users — who raised what, solved counts, work time
-            </a>
-            <a href={apiPath("/admin/analytics/categories")} className="block rounded-md border p-3 text-sm font-medium no-underline hover:bg-muted/40 hover:no-underline">
-              Tracking: Categories — raised vs solved per category and sub-category
-            </a>
-            <a href={apiPath("/admin/tasks")} className="block rounded-md border p-3 text-sm font-medium no-underline hover:bg-muted/40 hover:no-underline">
-              Task Oversight — recurring tasks, due/missed/completed across all users
-            </a>
+            {managementLinks.map((item) => {
+              const Icon = item.icon;
+              return (
+                <a
+                  key={item.href}
+                  href={apiPath(item.href)}
+                  className="group flex items-center justify-between gap-3 rounded-lg border border-border bg-card p-3 no-underline transition-all hover:border-primary/40 hover:bg-muted/30 hover:no-underline"
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary transition-colors group-hover:bg-primary group-hover:text-primary-foreground">
+                      <Icon className="h-4 w-4" />
+                    </span>
+                    <div className="min-w-0 text-sm">
+                      <span className="font-medium text-foreground">{item.title}</span>
+                      <span className="text-muted-foreground"> — {item.desc}</span>
+                    </div>
+                  </div>
+                  <ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
+                </a>
+              );
+            })}
           </CardContent>
         </Card>
       </div>
@@ -93,13 +109,20 @@ export default async function AdminPage() {
   );
 }
 
-function Stat({ label, value, sub }: { label: string; value: number | string; sub?: string }) {
+function Stat({ label, value, sub, icon: Icon }: { label: string; value: number | string; sub?: string; icon: LucideIcon }) {
   return (
     <Card>
-      <CardContent className="p-4">
-        <p className="text-xs text-muted-foreground">{label}</p>
-        <p className="mt-1 text-2xl font-bold">{value}</p>
-        {sub && <p className="text-xs text-muted-foreground">{sub}</p>}
+      <CardContent className="p-5">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <p className="text-xs font-medium text-muted-foreground">{label}</p>
+            <p className="mt-1.5 text-2xl font-bold tabular-nums tracking-tight">{value}</p>
+            {sub && <p className="mt-0.5 text-xs text-muted-foreground">{sub}</p>}
+          </div>
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+            <Icon className="h-4 w-4" />
+          </span>
+        </div>
       </CardContent>
     </Card>
   );

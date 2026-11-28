@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
+import { apiPath } from "sanapp-common-ui";
 
 /**
  * Polls the unread-notification count every 30s; when it changes, refreshes
@@ -14,7 +15,7 @@ export function NotifBell({ initial }: { initial: number }) {
     let last = initial;
     const tick = async () => {
       try {
-        const res = await fetch("/api/notifications/unread-count", { cache: "no-store" });
+        const res = await fetch(apiPath("/api/notifications/unread-count"), { cache: "no-store" });
         if (!res.ok) return;
         const data = await res.json();
         const n = Number(data.count ?? 0);

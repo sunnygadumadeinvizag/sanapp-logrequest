@@ -678,13 +678,10 @@ export async function syncTaskLogs(userId?: string): Promise<void> {
           data: { status: "MISSED" },
         });
 
-        // Current period log must exist.
-        await prisma.recurringTaskLog.upsert({
-          where: {
-            taskId_periodKey_userId: { taskId: task.id, periodKey: currentPeriod, userId: uid },
-          },
-          update: {},
-          create: { taskId: task.id, userId: uid, periodKey: currentPeriod, status: "PENDING" },
+        // Current period log must exist (skipDuplicates avoids P2002 race under concurrent requests).
+        await prisma.recurringTaskLog.createMany({
+          data: [{ taskId: task.id, userId: uid, periodKey: currentPeriod, status: "PENDING" }],
+          skipDuplicates: true,
         });
       }
     }

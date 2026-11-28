@@ -14,12 +14,15 @@ import { notFound } from "next/navigation";
 
 export const dynamic = "force-dynamic";
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 type Ctx = { params: Promise<{ id: string }> };
 
 export default async function TaskDetailPage({ params }: Ctx) {
   const me = await currentUser();
   if (!me) notFound();
   const { id } = await params;
+  if (!UUID_RE.test(id)) notFound();
 
   const task = await prisma.recurringTask.findUnique({
     where: { id },
