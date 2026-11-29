@@ -3,7 +3,8 @@ import { prisma } from "@/lib/prisma";
 import { AppShell } from "@app/components/AppShell";
 import { Breadcrumb, apiPath } from "sanapp-common-ui";
 import { notFound } from "next/navigation";
-import { fmtIstDateTime, fmtMinutes, fmtRequestNumber, statusLabel } from "@/lib/labels";
+import { fmtMinutes, statusLabel } from "@/lib/labels";
+import { AdminUserDetailTable } from "@app/components/AdminUserDetailTable";
 
 export const dynamic = "force-dynamic";
 
@@ -42,6 +43,7 @@ export default async function AdminUserAnalyticsDetailPage({
       where: { requestedById: id, ...createdWhere },
       orderBy: { createdAt: "desc" },
       select: {
+        id: true,
         number: true,
         title: true,
         status: true,
@@ -128,41 +130,18 @@ export default async function AdminUserAnalyticsDetailPage({
       )}
 
       <h2 className="mt-6 text-lg font-semibold">Every request ({requests.length})</h2>
-      <div className="mt-3 rounded-lg border bg-card p-0 overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b text-left text-xs uppercase text-muted-foreground">
-              <th className="p-3">#</th>
-              <th className="p-3">Raised at (IST)</th>
-              <th className="p-3">Title</th>
-              <th className="p-3">Category</th>
-              <th className="p-3">On behalf of</th>
-              <th className="p-3">Status</th>
-              <th className="p-3">Resolved at (IST)</th>
-            </tr>
-          </thead>
-          <tbody>
-            {requests.map((r) => (
-              <tr key={r.number} className="border-b last:border-0 align-top">
-                <td className="p-3 font-semibold">{fmtRequestNumber(r.number)}</td>
-                <td className="p-3 whitespace-nowrap">{fmtIstDateTime(r.createdAt.toISOString())}</td>
-                <td className="p-3">
-                  <a href={apiPath(`/requests/${r.number}`)} className="text-primary hover:underline">
-                    {r.title}
-                  </a>
-                </td>
-                <td className="p-3">{r.category.name}</td>
-                <td className="p-3">{r.requestedFor.id === id ? "—" : r.requestedFor.name}</td>
-                <td className="p-3">{statusLabel(r.status)}</td>
-                <td className="p-3 whitespace-nowrap">{r.resolvedAt ? fmtIstDateTime(r.resolvedAt.toISOString()) : "—"}</td>
-              </tr>
-            ))}
-            {requests.length === 0 && (
-              <tr><td colSpan={7} className="p-4 text-center text-muted-foreground">No requests in this range.</td></tr>
-            )}
-          </tbody>
-        </table>
-      </div>
+      <AdminUserDetailTable
+        rows={requests.map((r) => ({
+          id: r.id,
+          number: r.number,
+          title: r.title,
+          status: r.status,
+          createdAtIso: r.createdAt.toISOString(),
+          resolvedAtIso: r.resolvedAt ? r.resolvedAt.toISOString() : null,
+          categoryName: r.category.name,
+          onBehalfName: r.requestedFor.id === id ? null : r.requestedFor.name,
+        }))}
+      />
     </AppShell>
   );
 }

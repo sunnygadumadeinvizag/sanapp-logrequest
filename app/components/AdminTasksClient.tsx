@@ -5,6 +5,7 @@ import { apiPath } from "sanapp-common-ui";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PaginationBar } from "./PaginationBar";
 import { Loader2, Search, RefreshCw, ChevronDown, ChevronRight, BellRing } from "lucide-react";
 
 type Participant = { id: string; username: string; name: string; role?: string };
@@ -135,6 +136,9 @@ export function AdminTasksClient() {
   const [nudging, setNudging] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [sumPage, setSumPage] = useState(1);
+  const [taskPage, setTaskPage] = useState(1);
+  const [pageSize, setPageSize] = useState(15);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -272,41 +276,44 @@ export function AdminTasksClient() {
         {summaries.length === 0 ? (
           <p className="p-6 text-center text-sm text-muted-foreground">No tasks yet.</p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[720px] text-left text-sm">
-              <thead className="bg-muted/40 text-xs text-muted-foreground">
-                <tr>
-                  <th className="px-3 py-2 font-medium">Person</th>
-                  <th className="px-3 py-2 font-medium">Tasks</th>
-                  <th className="px-3 py-2 font-medium">Due</th>
-                  <th className="px-3 py-2 font-medium">Missed</th>
-                  <th className="px-3 py-2 font-medium">Completed periods</th>
-                  <th className="px-3 py-2 font-medium">Time this period</th>
-                  <th className="px-3 py-2 font-medium">Time all time</th>
-                  <th className="px-3 py-2 font-medium">Last log</th>
-                </tr>
-              </thead>
-              <tbody>
-                {summaries.map((u) => (
-                  <tr key={u.id} className="border-t">
-                    <td className="px-3 py-2">
-                      <span className="font-medium">{u.name}</span>{" "}
-                      <span className="text-xs text-muted-foreground">(@{u.username} · {u.role})</span>
-                    </td>
-                    <td className="px-3 py-2">{u.active}/{u.tasks}</td>
-                    <td className="px-3 py-2 text-primary">{u.due}</td>
-                    <td className="px-3 py-2 font-medium text-destructive">{u.missed}</td>
-                    <td className="px-3 py-2 text-green-600">{u.completed}</td>
-                    <td className="px-3 py-2">{fmtMinutes(u.minutesThisPeriod)}</td>
-                    <td className="px-3 py-2 text-muted-foreground">{fmtMinutes(u.minutesTotal)}</td>
-                    <td className="whitespace-nowrap px-3 py-2 text-xs text-muted-foreground">
-                      {fmtDate(u.lastLogAt)}
-                    </td>
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[720px] text-left text-sm">
+                <thead className="bg-muted/40 text-xs text-muted-foreground">
+                  <tr>
+                    <th className="px-3 py-2 font-medium">Person</th>
+                    <th className="px-3 py-2 font-medium">Tasks</th>
+                    <th className="px-3 py-2 font-medium">Due</th>
+                    <th className="px-3 py-2 font-medium">Missed</th>
+                    <th className="px-3 py-2 font-medium">Completed periods</th>
+                    <th className="px-3 py-2 font-medium">Time this period</th>
+                    <th className="px-3 py-2 font-medium">Time all time</th>
+                    <th className="px-3 py-2 font-medium">Last log</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {summaries.slice((sumPage - 1) * pageSize, sumPage * pageSize).map((u) => (
+                    <tr key={u.id} className="border-t">
+                      <td className="px-3 py-2">
+                        <span className="font-medium">{u.name}</span>{" "}
+                        <span className="text-xs text-muted-foreground">(@{u.username} · {u.role})</span>
+                      </td>
+                      <td className="px-3 py-2">{u.active}/{u.tasks}</td>
+                      <td className="px-3 py-2 text-primary">{u.due}</td>
+                      <td className="px-3 py-2 font-medium text-destructive">{u.missed}</td>
+                      <td className="px-3 py-2 text-green-600">{u.completed}</td>
+                      <td className="px-3 py-2">{fmtMinutes(u.minutesThisPeriod)}</td>
+                      <td className="px-3 py-2 text-muted-foreground">{fmtMinutes(u.minutesTotal)}</td>
+                      <td className="whitespace-nowrap px-3 py-2 text-xs text-muted-foreground">
+                        {fmtDate(u.lastLogAt)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <PaginationBar total={summaries.length} page={sumPage} pageSize={pageSize} onPageChange={setSumPage} />
+          </>
         )}
       </div>
 
@@ -321,8 +328,9 @@ export function AdminTasksClient() {
         ) : tasks.length === 0 ? (
           <p className="p-8 text-center text-sm text-muted-foreground">No tasks match.</p>
         ) : (
-          <div className="divide-y">
-            {tasks.map((t) => {
+          <>
+            <div className="divide-y">
+              {tasks.slice((taskPage - 1) * pageSize, taskPage * pageSize).map((t) => {
               const expanded = expandedId === t.id;
               const statuses = t.currentLogs.map((l) => l.status);
               const st = statuses.includes("COMPLETED")
@@ -458,7 +466,16 @@ export function AdminTasksClient() {
                 </div>
               );
             })}
-          </div>
+            </div>
+            <PaginationBar
+              total={tasks.length}
+              page={taskPage}
+              pageSize={pageSize}
+              onPageChange={setTaskPage}
+              onPageSizeChange={setPageSize}
+              pageSizeOptions={[10, 15, 25, 50]}
+            />
+          </>
         )}
       </div>
     </div>

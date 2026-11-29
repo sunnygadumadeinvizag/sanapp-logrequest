@@ -1,9 +1,8 @@
 import { currentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { AppShell } from "@app/components/AppShell";
-import { apiPath } from "sanapp-common-ui";
-import { fmtMinutes, fmtIstDateTime, fmtRequestNumber, statusLabel } from "@/lib/labels";
-import { Badge } from "@/components/ui/badge";
+import { MyWorkTablesClient } from "@app/components/MyWorkTablesClient";
+import { fmtMinutes } from "@/lib/labels";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { notFound } from "next/navigation";
 
@@ -17,7 +16,6 @@ export default async function MyWorkPage() {
     prisma.workLog.findMany({
       where: { pocId: me.id, endedAt: { not: null } },
       orderBy: { endedAt: "desc" },
-      take: 50,
       include: { request: { select: { id: true, number: true, title: true } } },
     }),
     prisma.request.count({
@@ -38,10 +36,16 @@ export default async function MyWorkPage() {
     }),
   ]);
 
-  const perRequest = new Map<string, { number: number; title: string; minutes: number; sessions: number }>();
+  const perRequest = new Map<string, { reqId: string; number: number; title: string; minutes: number; sessions: number }>();
   for (const w of workLogs) {
     const key = w.requestId;
-    const cur = perRequest.get(key) ?? { number: w.request.number, title: w.request.title, minutes: 0, sessions: 0 };
+    const cur = perRequest.get(key) ?? {
+      reqId: w.requestId,
+      number: w.request.number,
+      title: w.request.title,
+      minutes: 0,
+      sessions: 0,
+    };
     cur.minutes += w.minutes;
     cur.sessions += 1;
     perRequest.set(key, cur);
@@ -78,46 +82,18 @@ export default async function MyWorkPage() {
         </Card>
       </div>
 
-      <div className="mt-6 rounded-lg border bg-card">
-        <div className="border-b px-4 py-3">
-          <h3 className="text-sm font-semibold">Time by request</h3>
-        </div>
-        <div className="divide-y">
-          {perRequest.size === 0 && <p className="p-6 text-sm text-muted-foreground">No work logged yet.</p>}
-          {[...perRequest.entries()].map(([reqId, v]) => (
-            <a key={reqId} href={apiPath(`/requests/${reqId}`)} className="group flex items-center justify-between p-3 no-underline transition-colors hover:bg-muted/40 hover:no-underline">
-              <div className="min-w-0">
-                <p className="truncate text-sm font-medium">{fmtRequestNumber(v.number)} — {v.title}</p>
-                <p className="text-xs text-muted-foreground">{v.sessions} session{v.sessions === 1 ? "" : "s"}</p>
-              </div>
-              <span className="text-sm font-semibold">{fmtMinutes(v.minutes)}</span>
-            </a>
-          ))}
-        </div>
-      </div>
-
-      <div className="mt-4 rounded-lg border bg-card">
-        <div className="border-b px-4 py-3">
-          <h3 className="text-sm font-semibold">Recent sessions</h3>
-        </div>
-        <div className="divide-y">
-          {workLogs.length === 0 && <p className="p-6 text-sm text-muted-foreground">No work sessions yet.</p>}
-          {workLogs.map((w) => (
-            <div key={w.id} className="group flex items-center justify-between gap-3 p-3 text-sm transition-colors hover:bg-muted/40">
-              <a href={apiPath(`/requests/${w.requestId}`)} className="min-w-0 cursor-pointer truncate no-underline hover:no-underline">
-                <span className="font-medium">{fmtRequestNumber(w.request.number)}</span> — {w.request.title}
-                {w.note && <span className="text-muted-foreground"> · {w.note}</span>}
-              </a>
-              <div className="flex shrink-0 items-center gap-3">
-                <span className="text-xs text-muted-foreground">
-                  {w.startedAt ? fmtIstDateTime(w.startedAt.toISOString()) : ""}
-                </span>
-                <Badge variant="outline">{fmtMinutes(w.minutes)}</Badge>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
+      <MyWorkTablesClient
+        perRequest={[...perRequest.values()]}
+        sessions={workLogs.map((w) => ({
+          id: w.id,
+          requestId: w.requestId,
+          number: w.request.number,
+          title: w.request.title,
+          note: w.note,
+          startedAtIso: w.startedAt ? w.startedAt.toISOString() : "",
+          minutes: w.minutes,
+        }))}
+      />
     </AppShell>
   );
 }

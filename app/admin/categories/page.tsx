@@ -69,6 +69,7 @@ export default async function AdminCategoriesPage() {
             requireContactTime: c.requireContactTime,
             requireContactPhone: c.requireContactPhone,
             directAssign: c.directAssign,
+            emailPocOnCreate: c.emailPocOnCreate,
             subCategories: c.subCategories.map((s) => ({
               id: s.id,
               name: s.name,

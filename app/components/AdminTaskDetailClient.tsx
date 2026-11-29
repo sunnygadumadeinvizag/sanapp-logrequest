@@ -5,6 +5,7 @@ import Link from "next/link";
 import { apiPath } from "sanapp-common-ui";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { PaginationBar } from "./PaginationBar";
 import { FileText, Loader2, Download, RefreshCw, BellRing } from "lucide-react";
 
 type Participant = { id: string; username: string; name: string; role?: string };
@@ -78,7 +79,10 @@ export function AdminTaskDetailClient({
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const [showAllLogs, setShowAllLogs] = useState(false);
+  const [logPage, setLogPage] = useState(1);
+  const [logPageSize, setLogPageSize] = useState(15);
+  const [auditPage, setAuditPage] = useState(1);
+  const [auditPageSize, setAuditPageSize] = useState(15);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -203,7 +207,8 @@ export function AdminTaskDetailClient({
 
   if (!task) return null;
 
-  const visibleLogs = showAllLogs ? task.logs : task.logs.slice(0, 30);
+  const visibleLogs = task.logs.slice((logPage - 1) * logPageSize, logPage * logPageSize);
+  const visibleAudit = audit.slice((auditPage - 1) * auditPageSize, auditPage * auditPageSize);
 
   return (
     <div className="space-y-4">
@@ -374,46 +379,57 @@ export function AdminTaskDetailClient({
             </tbody>
           </table>
         </div>
-        {task.logs.length > 30 && (
-          <button
-            type="button"
-            className="mt-2 text-xs font-medium text-primary hover:underline"
-            onClick={() => setShowAllLogs((v) => !v)}
-          >
-            {showAllLogs ? "Show fewer" : `Show all ${task.logs.length} logs`}
-          </button>
-        )}
+        <PaginationBar
+          total={task.logs.length}
+          page={logPage}
+          pageSize={logPageSize}
+          onPageChange={setLogPage}
+          onPageSizeChange={setLogPageSize}
+          pageSizeOptions={[10, 15, 25, 50]}
+        />
       </div>
 
       <div className="rounded-lg border bg-card p-4">
-        <p className="mb-2 text-sm font-semibold">Audit trail (when / what / who)</p>
+        <p className="mb-2 text-sm font-semibold">Audit trail (when / what / who) ({audit.length})</p>
         {audit.length === 0 ? (
           <p className="text-sm text-muted-foreground">No events yet.</p>
         ) : (
-          <ul className="space-y-2">
-            {audit.map((e) => (
-              <li key={e.id} className="rounded-md border px-3 py-2 text-xs">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge variant="outline">{e.type}</Badge>
-                  <span className="font-medium">{e.user?.name ?? "—"}</span>
-                  <span className="text-muted-foreground">
-                    {new Date(e.createdAt).toLocaleString("en-IN", {
-                      day: "2-digit",
-                      month: "short",
-                      year: "numeric",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                      timeZone: "Asia/Kolkata",
-                    })}
-                  </span>
-                  {e.periodKey && (
-                    <span className="rounded border px-1 text-muted-foreground">{e.periodKey}</span>
-                  )}
-                </div>
-                <p className="mt-1 text-muted-foreground">{e.message}</p>
-              </li>
-            ))}
-          </ul>
+          <>
+            <ul className="space-y-2">
+              {visibleAudit.map((e) => (
+                <li key={e.id} className="rounded-md border px-3 py-2 text-xs">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant="outline">{e.type}</Badge>
+                    <span className="font-medium">{e.user?.name ?? "—"}</span>
+                    <span className="text-muted-foreground">
+                      {new Date(e.createdAt).toLocaleString("en-IN", {
+                        day: "2-digit",
+                        month: "short",
+                        year: "numeric",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                        timeZone: "Asia/Kolkata",
+                      })}
+                    </span>
+                    {e.periodKey && (
+                      <span className="rounded border px-1 text-muted-foreground">{e.periodKey}</span>
+                    )}
+                  </div>
+                  <p className="mt-1 text-muted-foreground">{e.message}</p>
+                </li>
+              ))}
+            </ul>
+            <div className="mt-3">
+              <PaginationBar
+                total={audit.length}
+                page={auditPage}
+                pageSize={auditPageSize}
+                onPageChange={setAuditPage}
+                onPageSizeChange={setAuditPageSize}
+                pageSizeOptions={[10, 15, 25, 50]}
+              />
+            </div>
+          </>
         )}
       </div>
 

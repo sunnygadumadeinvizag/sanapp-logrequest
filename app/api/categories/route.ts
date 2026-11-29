@@ -45,6 +45,7 @@ export async function GET() {
       requireContactTime: c.requireContactTime,
       requireContactPhone: c.requireContactPhone,
       directAssign: c.directAssign,
+      emailPocOnCreate: c.emailPocOnCreate,
       eligible:
         me.role === "ADMIN" ||
         me.role === "POC" ||
@@ -95,6 +96,7 @@ export async function POST(request: NextRequest) {
       requireContactTime: typeof body.requireContactTime === "boolean" ? body.requireContactTime : false,
       requireContactPhone: typeof body.requireContactPhone === "boolean" ? body.requireContactPhone : false,
       directAssign: typeof body.directAssign === "boolean" ? body.directAssign : false,
+      emailPocOnCreate: typeof body.emailPocOnCreate === "boolean" ? body.emailPocOnCreate : false,
       order: (await prisma.category.count()) + 1,
     },
   });

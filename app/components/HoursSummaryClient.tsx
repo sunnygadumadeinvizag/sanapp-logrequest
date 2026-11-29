@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { DatePicker } from "./DatePicker";
+import { PaginationBar } from "./PaginationBar";
 import { Loader2, Ticket, ListTodo, CalendarDays, RefreshCw } from "lucide-react";
 
 type HoursEntry = {
@@ -84,6 +85,11 @@ export function HoursSummaryClient({
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [reqPage, setReqPage] = useState(1);
+  const [taskPage, setTaskPage] = useState(1);
+  const [dayPage, setDayPage] = useState(1);
+  const [entryPage, setEntryPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -210,23 +216,26 @@ export function HoursSummaryClient({
             {data.byRequest.length === 0 ? (
               <p className="p-4 text-sm text-muted-foreground">No request work in this range.</p>
             ) : (
-              <div className="divide-y">
-                {data.byRequest.map((r) => (
-                  <a
-                    key={r.id}
-                    href={apiPath(`/requests/${r.id}`)}
-                    className="flex items-center justify-between gap-3 p-3 text-sm no-underline transition-colors hover:bg-muted/40 hover:no-underline"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate font-medium">
-                        REQ-{String(r.number).padStart(4, "0")} — {r.title}
-                      </p>
-                      <p className="text-xs text-muted-foreground">{r.sessions} session{r.sessions === 1 ? "" : "s"}</p>
-                    </div>
-                    <span className="shrink-0 font-semibold text-primary">{fmtMin(r.minutes)}</span>
-                  </a>
-                ))}
-              </div>
+              <>
+                <div className="divide-y">
+                  {data.byRequest.slice((reqPage - 1) * pageSize, reqPage * pageSize).map((r) => (
+                    <a
+                      key={r.id}
+                      href={apiPath(`/requests/${r.id}`)}
+                      className="flex items-center justify-between gap-3 p-3 text-sm no-underline transition-colors hover:bg-muted/40 hover:no-underline"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate font-medium">
+                          REQ-{String(r.number).padStart(4, "0")} — {r.title}
+                        </p>
+                        <p className="text-xs text-muted-foreground">{r.sessions} session{r.sessions === 1 ? "" : "s"}</p>
+                      </div>
+                      <span className="shrink-0 font-semibold text-primary">{fmtMin(r.minutes)}</span>
+                    </a>
+                  ))}
+                </div>
+                <PaginationBar total={data.byRequest.length} page={reqPage} pageSize={pageSize} onPageChange={setReqPage} />
+              </>
             )}
           </div>
 
@@ -236,21 +245,24 @@ export function HoursSummaryClient({
             {data.byTask.length === 0 ? (
               <p className="p-4 text-sm text-muted-foreground">No completed task hours in this range.</p>
             ) : (
-              <div className="divide-y">
-                {data.byTask.map((t) => (
-                  <a
-                    key={t.id}
-                    href={apiPath(`/tasks/${t.id}`)}
-                    className="flex items-center justify-between gap-3 p-3 text-sm no-underline transition-colors hover:bg-muted/40 hover:no-underline"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate font-medium">{t.title}</p>
-                      <p className="text-xs text-muted-foreground">{t.logs} log{t.logs === 1 ? "" : "s"}</p>
-                    </div>
-                    <span className="shrink-0 font-semibold text-emerald-700">{fmtMin(t.minutes)}</span>
-                  </a>
-                ))}
-              </div>
+              <>
+                <div className="divide-y">
+                  {data.byTask.slice((taskPage - 1) * pageSize, taskPage * pageSize).map((t) => (
+                    <a
+                      key={t.id}
+                      href={apiPath(`/tasks/${t.id}`)}
+                      className="flex items-center justify-between gap-3 p-3 text-sm no-underline transition-colors hover:bg-muted/40 hover:no-underline"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate font-medium">{t.title}</p>
+                        <p className="text-xs text-muted-foreground">{t.logs} log{t.logs === 1 ? "" : "s"}</p>
+                      </div>
+                      <span className="shrink-0 font-semibold text-emerald-700">{fmtMin(t.minutes)}</span>
+                    </a>
+                  ))}
+                </div>
+                <PaginationBar total={data.byTask.length} page={taskPage} pageSize={pageSize} onPageChange={setTaskPage} />
+              </>
             )}
           </div>
 
@@ -260,68 +272,80 @@ export function HoursSummaryClient({
             {data.byDay.length === 0 ? (
               <p className="p-4 text-sm text-muted-foreground">No active days.</p>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[520px] text-left text-xs">
-                  <thead className="bg-muted/40 text-muted-foreground">
-                    <tr>
-                      <th className="px-3 py-2 font-medium">Date</th>
-                      <th className="px-3 py-2 font-medium">Requests</th>
-                      <th className="px-3 py-2 font-medium">Tasks</th>
-                      <th className="px-3 py-2 font-medium">Total</th>
-                      <th className="px-3 py-2 font-medium">Details</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.byDay.map((d) => (
-                      <tr key={d.date} className="border-t">
-                        <td className="whitespace-nowrap px-3 py-2 font-medium">{d.date}</td>
-                        <td className="px-3 py-2">{d.requestMinutes ? fmtMin(d.requestMinutes) : "—"}</td>
-                        <td className="px-3 py-2 text-emerald-700">{d.taskMinutes ? fmtMin(d.taskMinutes) : "—"}</td>
-                        <td className="px-3 py-2 font-semibold">{fmtMin(d.totalMinutes)}</td>
-                        <td className="max-w-[240px] px-3 py-2 text-muted-foreground">
-                          {d.entries
-                            .slice(0, 3)
-                            .map((e) => e.title)
-                            .join(" · ")}
-                          {d.entries.length > 3 ? ` +${d.entries.length - 3}` : ""}
-                        </td>
+              <>
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[520px] text-left text-xs">
+                    <thead className="bg-muted/40 text-muted-foreground">
+                      <tr>
+                        <th className="px-3 py-2 font-medium">Date</th>
+                        <th className="px-3 py-2 font-medium">Requests</th>
+                        <th className="px-3 py-2 font-medium">Tasks</th>
+                        <th className="px-3 py-2 font-medium">Total</th>
+                        <th className="px-3 py-2 font-medium">Details</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody>
+                      {data.byDay.slice((dayPage - 1) * pageSize, dayPage * pageSize).map((d) => (
+                        <tr key={d.date} className="border-t">
+                          <td className="whitespace-nowrap px-3 py-2 font-medium">{d.date}</td>
+                          <td className="px-3 py-2">{d.requestMinutes ? fmtMin(d.requestMinutes) : "—"}</td>
+                          <td className="px-3 py-2 text-emerald-700">{d.taskMinutes ? fmtMin(d.taskMinutes) : "—"}</td>
+                          <td className="px-3 py-2 font-semibold">{fmtMin(d.totalMinutes)}</td>
+                          <td className="max-w-[240px] px-3 py-2 text-muted-foreground">
+                            {d.entries
+                              .slice(0, 3)
+                              .map((e) => e.title)
+                              .join(" · ")}
+                            {d.entries.length > 3 ? ` +${d.entries.length - 3}` : ""}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <PaginationBar total={data.byDay.length} page={dayPage} pageSize={pageSize} onPageChange={setDayPage} />
+              </>
             )}
           </div>
 
-          {/* Recent entries */}
+          {/* Entries */}
           <div className="rounded-lg border bg-card">
-            <div className="border-b px-3 py-2 text-sm font-semibold">Recent entries</div>
+            <div className="border-b px-3 py-2 text-sm font-semibold">Entries ({data.entries.length})</div>
             {data.entries.length === 0 ? (
               <p className="p-4 text-sm text-muted-foreground">Nothing yet.</p>
             ) : (
-              <div className="divide-y">
-                {data.entries.slice(0, 40).map((e) => (
-                  <a
-                    key={e.id}
-                    href={apiPath(e.source === "REQUEST" ? `/requests/${e.refId}` : `/tasks/${e.refId}`)}
-                    className="flex items-center justify-between gap-3 p-3 text-sm no-underline transition-colors hover:bg-muted/40 hover:no-underline"
-                  >
-                    <div className="min-w-0 flex flex-wrap items-center gap-1.5">
-                      <Badge variant={e.source === "REQUEST" ? "outline" : "default"}>
-                        {e.source === "REQUEST" ? "Request" : "Task"}
-                      </Badge>
-                      <span className="truncate">
-                        {e.source === "REQUEST" && e.number
-                          ? `REQ-${String(e.number).padStart(4, "0")} — `
-                          : ""}
-                        {e.title}
-                      </span>
-                      <span className="text-xs text-muted-foreground">{e.date}</span>
-                    </div>
-                    <span className="shrink-0 font-semibold">{fmtMin(e.minutes)}</span>
-                  </a>
-                ))}
-              </div>
+              <>
+                <div className="divide-y">
+                  {data.entries.slice((entryPage - 1) * pageSize, entryPage * pageSize).map((e) => (
+                    <a
+                      key={e.id}
+                      href={apiPath(e.source === "REQUEST" ? `/requests/${e.refId}` : `/tasks/${e.refId}`)}
+                      className="flex items-center justify-between gap-3 p-3 text-sm no-underline transition-colors hover:bg-muted/40 hover:no-underline"
+                    >
+                      <div className="min-w-0 flex flex-wrap items-center gap-1.5">
+                        <Badge variant={e.source === "REQUEST" ? "outline" : "default"}>
+                          {e.source === "REQUEST" ? "Request" : "Task"}
+                        </Badge>
+                        <span className="truncate">
+                          {e.source === "REQUEST" && e.number
+                            ? `REQ-${String(e.number).padStart(4, "0")} — `
+                            : ""}
+                          {e.title}
+                        </span>
+                        <span className="text-xs text-muted-foreground">{e.date}</span>
+                      </div>
+                      <span className="shrink-0 font-semibold">{fmtMin(e.minutes)}</span>
+                    </a>
+                  ))}
+                </div>
+                <PaginationBar
+                  total={data.entries.length}
+                  page={entryPage}
+                  pageSize={pageSize}
+                  onPageChange={setEntryPage}
+                  onPageSizeChange={setPageSize}
+                />
+              </>
             )}
           </div>
         </>

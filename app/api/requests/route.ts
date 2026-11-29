@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { sessionUser, serializeRequest, notify, fmtRequestNumber, queueSlotsFor } from "@/lib/requests";
 import { listSsoUsers } from "@/lib/auth";
+import { sendRelayEmail } from "@/lib/mail";
+import { notifySupervisors } from "@/lib/supervision";
 
 export const dynamic = "force-dynamic";
 
@@ -256,6 +258,7 @@ export async function POST(request: NextRequest) {
 
   // Direct-assign requests are already assigned to the raised-against user —
   // notify them and skip the POC queue entirely.
+  let notifiedPocEmailPool: { user: { id: string; username: string; name: string; email: string | null } }[] = [];
   if (directAssign && directTarget) {
     await notify(
       [directTarget.id],
@@ -267,63 +270,97 @@ export async function POST(request: NextRequest) {
   } else {
     // First-come-first-served auto-assignment: pick the active POC of the
     // category (or sub-category) with the lowest queue order and fewest open
-    // tasks. If none exists, the request stays OPEN in the queue for manual take.
+    // tasks. When a POC raises a request in their own category (e.g. own
+    // asset repair), prefer another active POC if one exists.
     const pocPick = await prisma.pocAssignment.findMany({
       where: {
         active: true,
         OR: [
-          { subCategoryId: subCategoryId ?? undefined, categoryId },
+          ...(subCategoryId ? [{ subCategoryId, categoryId }] : []),
           { subCategoryId: null, categoryId },
         ],
       },
       include: { user: true },
     });
+    notifiedPocEmailPool = pocPick;
     if (pocPick.length > 0) {
-    const openCounts = await Promise.all(
-      pocPick.map((a) =>
-        prisma.request.count({
-          where: {
-            assignedPocId: a.userId,
-            status: { in: ["OPEN", "ASSIGNED", "IN_PROGRESS", "PENDING"] },
-          },
-        })
-      )
-    );
-    const best = pocPick
-      .map((a, i) => ({ a, open: openCounts[i] }))
-      .sort((x, y) => x.open - y.open || x.a.queueOrder - y.a.queueOrder)[0].a;
-
-    created = await prisma.request.update({
-      where: { id: created.id },
-      data: {
-        assignedPocId: best.userId,
-        status: "ASSIGNED",
-        events: {
-          create: [
-            {
-              userId: me.id,
-              type: "ASSIGNED",
-              message: `Assigned to ${best.user.name} (first come, first served)`,
-              toPocId: best.userId,
+      const peerPocs = pocPick.filter((a) => a.userId !== requestedFor.id && a.userId !== me.id);
+      const pool = peerPocs.length > 0 ? peerPocs : pocPick;
+      const openCounts = await Promise.all(
+        pool.map((a) =>
+          prisma.request.count({
+            where: {
+              assignedPocId: a.userId,
+              status: { in: ["OPEN", "ASSIGNED", "IN_PROGRESS", "PENDING"] },
             },
-          ],
+          })
+        )
+      );
+      const best = pool
+        .map((a, i) => ({ a, open: openCounts[i] }))
+        .sort((x, y) => x.open - y.open || x.a.queueOrder - y.a.queueOrder)[0].a;
+
+      created = await prisma.request.update({
+        where: { id: created.id },
+        data: {
+          assignedPocId: best.userId,
+          status: "ASSIGNED",
+          events: {
+            create: [
+              {
+                userId: me.id,
+                type: "ASSIGNED",
+                message: `Assigned to ${best.user.name} (first come, first served)`,
+                toPocId: best.userId,
+              },
+            ],
+          },
         },
-      },
-      include: {
-        category: { select: { id: true, name: true } },
-        subCategory: { select: { id: true, name: true } },
-        requestedBy: { select: { id: true, username: true, name: true } },
-        requestedFor: { select: { id: true, username: true, name: true } },
-        assignedPoc: { select: { id: true, username: true, name: true } },
-      },
-    });
-    await notify(
-      [best.userId],
-      "ASSIGNED",
-      "New request assigned",
-      `${fmtRequestNumber(created.number)} — ${created.title}`,
-      created.id
-    );
+        include: {
+          category: { select: { id: true, name: true } },
+          subCategory: { select: { id: true, name: true } },
+          requestedBy: { select: { id: true, username: true, name: true } },
+          requestedFor: { select: { id: true, username: true, name: true } },
+          assignedPoc: { select: { id: true, username: true, name: true } },
+        },
+      });
+      await notify(
+        [best.userId],
+        "ASSIGNED",
+        "New request assigned",
+        `${fmtRequestNumber(created.number)} — ${created.title}`,
+        created.id
+      );
+    }
+
+    // Automatic email to all active POC(s) for this category (even if still
+    // waiting unassigned in the queue) when enabled under Categories & POCs.
+    if (category.emailPocOnCreate && notifiedPocEmailPool.length > 0) {
+      const ssoFallback = notifiedPocEmailPool.some((p) => !p.user.email)
+        ? await listSsoUsers()
+        : [];
+      const emails = notifiedPocEmailPool
+        .map((p) => p.user.email || ssoFallback.find((u) => u.username === p.user.username)?.email || "")
+        .filter(Boolean);
+      const reqUrl = `${process.env.APP_BASE_URL ?? ""}/requests/${created.id}`;
+      const subLabel = created.subCategory ? ` / ${created.subCategory.name}` : "";
+      const emailSubject = `[IIPE Log Request] New ${fmtRequestNumber(created.number)}: ${created.title}`;
+      const emailBody = [
+        `A new request has been raised in "${category.name}${subLabel}".`,
+        ``,
+        `Request ID: ${fmtRequestNumber(created.number)}`,
+        `Title: ${created.title}`,
+        `Priority: ${created.priority}`,
+        `Status: ${created.status}${created.assignedPoc ? ` (Assigned to ${created.assignedPoc.name})` : " (In Queue)"}`,
+        `Raised by: ${me.name} (${me.username})`,
+        ...(created.location ? [`Location: ${created.location}`] : []),
+        ``,
+        `Description:`,
+        created.description.slice(0, 1200),
+        ``,
+        ...(reqUrl ? [`Open request: ${reqUrl}`] : []),
+      ].join("\n");
+      await sendRelayEmail(emails, emailSubject, emailBody);
     }
   }
 
@@ -331,6 +368,15 @@ export async function POST(request: NextRequest) {
     [requestedFor.id],
     "REQUEST_RAISED",
     "Request logged",
+    `${fmtRequestNumber(created.number)} — ${created.title} (${category.name})`,
+    created.id
+  );
+
+  // Notify anyone supervising the requester, subject user, or assigned POC.
+  await notifySupervisors(
+    [me.id, requestedFor.id, created.assignedPocId ?? ""],
+    [me.id, requestedFor.id, created.assignedPocId ?? ""],
+    "New supervised request",
     `${fmtRequestNumber(created.number)} — ${created.title} (${category.name})`,
     created.id
   );

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { DatePicker } from "./DatePicker";
+import { PaginationBar } from "./PaginationBar";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -140,6 +141,8 @@ export function TasksClient({
   const [err, setErr] = useState<string | null>(null);
   const [removeTarget, setRemoveTarget] = useState<Task | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   // Log dialog state
   const [logTarget, setLogTarget] = useState<Task | null>(null);
@@ -365,7 +368,7 @@ export function TasksClient({
         </div>
       ) : (
         <div className="space-y-3">
-          {tasks.map((t) => {
+          {tasks.slice((page - 1) * pageSize, page * pageSize).map((t) => {
             const status = t.currentLog?.status ?? "PENDING";
             const expanded = expandedId === t.id;
             // Current-period logs from every participant (for the team view).
@@ -596,6 +599,16 @@ export function TasksClient({
               </div>
             );
           })}
+          <div className="rounded-lg border bg-card">
+            <PaginationBar
+              total={tasks.length}
+              page={page}
+              pageSize={pageSize}
+              onPageChange={setPage}
+              onPageSizeChange={setPageSize}
+              pageSizeOptions={[10, 25, 50]}
+            />
+          </div>
         </div>
       )}
 

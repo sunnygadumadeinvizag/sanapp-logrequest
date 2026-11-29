@@ -39,6 +39,7 @@ export default async function AdminPage() {
 
   const managementLinks = [
     { href: "/admin/categories", title: "Categories & POCs", desc: "who may raise requests, POC queue order", icon: Tags },
+    { href: "/admin/pocs", title: "POC Directory", desc: "complete read-only overview of all POCs and categories", icon: Users },
     { href: "/admin/tracking", title: "Full Tracking", desc: "filter every request, user and POC workload", icon: BarChart3 },
     { href: "/admin/analytics/users", title: "Tracking: Users", desc: "who raised what, solved counts, work time", icon: Users },
     { href: "/admin/analytics/categories", title: "Tracking: Categories", desc: "raised vs solved per category and sub-category", icon: PieChart },

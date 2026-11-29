@@ -72,6 +72,9 @@ model AppUser {
   taskLogs       RecurringTaskLog[] // work logs this user has entered
   taskLogUploads TaskLogAttachment[] // PDFs this user uploaded on task logs
   taskLogEvents  TaskLogEvent[] // audit rows this user produced
+  supervisedBy      WorkSupervision[] @relation("SupervisionSubject")
+  supervising       WorkSupervision[] @relation("SupervisionSupervisor")
+  supervisionsAdded WorkSupervision[] @relation("SupervisionAssignedBy")
 }
 
 model Category {
@@ -90,6 +93,9 @@ model Category {
   // person (any user the app has access to). The request is assigned straight
   // to that user, who handles it like a normal log request (FIFO by age).
   directAssign    Boolean  @default(false)
+  // True = email all assigned POC(s) for this category whenever a new request
+  // is created, even while waiting unassigned in the queue.
+  emailPocOnCreate Boolean @default(false)
   active       Boolean  @default(true)
   order        Int      @default(0)
   createdAt    DateTime @default(now())
@@ -385,8 +391,29 @@ model Notification {
   request   Request? @relation(fields: [requestId], references: [id], onDelete: Cascade)
   title     String
   body      String
-  kind      String // ASSIGNED | MOVED | COMMENT | STATUS | CLOSED | REQUEST_RAISED | TASK_REMINDER | TASK_MISSED
+  kind      String // ASSIGNED | MOVED | COMMENT | STATUS | CLOSED | REQUEST_RAISED | TASK_REMINDER | TASK_MISSED | SUPERVISION
   read      Boolean  @default(false)
   createdAt DateTime @default(now())
   @@index([userId, read])
+}
+
+// Work supervision: lets a user delegate visibility/monitoring of their own
+// work (to one/multiple users or by designation/primaryRole), or lets an App
+// Admin assign supervisor(s) to track, monitor, and comment on a user's work.
+model WorkSupervision {
+  id               String   @id @default(uuid())
+  subjectUserId    String
+  subjectUser      AppUser  @relation("SupervisionSubject", fields: [subjectUserId], references: [id], onDelete: Cascade)
+  supervisorUserId String?
+  supervisorUser   AppUser? @relation("SupervisionSupervisor", fields: [supervisorUserId], references: [id], onDelete: Cascade)
+  supervisorRole   String?
+  assignedById     String
+  assignedBy       AppUser  @relation("SupervisionAssignedBy", fields: [assignedById], references: [id], onDelete: Cascade)
+  note             String?
+  active           Boolean  @default(true)
+  createdAt        DateTime @default(now())
+
+  @@index([subjectUserId, active])
+  @@index([supervisorUserId, active])
+  @@index([supervisorRole, active])
 }

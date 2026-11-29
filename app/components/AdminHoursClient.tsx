@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { DatePicker } from "./DatePicker";
+import { PaginationBar } from "./PaginationBar";
 import { Loader2, CalendarDays, RefreshCw, Search } from "lucide-react";
 
 type PersonRow = {
@@ -66,6 +67,8 @@ export function AdminHoursClient({ meId }: { meId: string }) {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [q, setQ] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(15);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -125,7 +128,10 @@ export function AdminHoursClient({ meId }: { meId: string }) {
             <Input
               id="ah-q"
               value={q}
-              onChange={(e) => setQ(e.target.value)}
+              onChange={(e) => {
+                setQ(e.target.value);
+                setPage(1);
+              }}
               placeholder="Name or username…"
               className="h-9 pl-7"
             />
@@ -168,51 +174,61 @@ export function AdminHoursClient({ meId }: { meId: string }) {
         ) : filtered.length === 0 ? (
           <p className="p-6 text-center text-sm text-muted-foreground">No people match.</p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[720px] text-left text-sm">
-              <thead className="bg-muted/40 text-xs text-muted-foreground">
-                <tr>
-                  <th className="px-3 py-2 font-medium">Person</th>
-                  <th className="px-3 py-2 font-medium">Total</th>
-                  <th className="px-3 py-2 font-medium">Requests</th>
-                  <th className="px-3 py-2 font-medium">Tasks</th>
-                  <th className="px-3 py-2 font-medium">Active days</th>
-                  <th className="px-3 py-2 font-medium">Last activity</th>
-                  <th className="px-3 py-2 font-medium" />
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map((p) => (
-                  <tr key={p.userId} className="border-t">
-                    <td className="px-3 py-2">
-                      <span className="font-medium">{p.name}</span>
-                      <span className="ml-1 text-xs text-muted-foreground">
-                        (@{p.username} · {p.role})
-                      </span>
-                      {p.userId === meId && (
-                        <Badge variant="outline" className="ml-1 px-1 py-0 text-[10px]">You</Badge>
-                      )}
-                    </td>
-                    <td className="px-3 py-2 font-semibold">{p.totalMinutesLabel || fmtMin(p.totalMinutes)}</td>
-                    <td className="px-3 py-2 text-primary">{p.requestMinutesLabel || fmtMin(p.requestMinutes)}</td>
-                    <td className="px-3 py-2 text-emerald-700">{p.taskMinutesLabel || fmtMin(p.taskMinutes)}</td>
-                    <td className="px-3 py-2">{p.activeDays}</td>
-                    <td className="whitespace-nowrap px-3 py-2 text-xs text-muted-foreground">
-                      {fmtDate(p.lastActivityAt)}
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-2 text-xs">
-                      <a
-                        href={apiPath(`/admin/hours/${p.userId}`)}
-                        className="text-primary hover:underline"
-                      >
-                        Detail &amp; calendar →
-                      </a>
-                    </td>
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[720px] text-left text-sm">
+                <thead className="bg-muted/40 text-xs text-muted-foreground">
+                  <tr>
+                    <th className="px-3 py-2 font-medium">Person</th>
+                    <th className="px-3 py-2 font-medium">Total</th>
+                    <th className="px-3 py-2 font-medium">Requests</th>
+                    <th className="px-3 py-2 font-medium">Tasks</th>
+                    <th className="px-3 py-2 font-medium">Active days</th>
+                    <th className="px-3 py-2 font-medium">Last activity</th>
+                    <th className="px-3 py-2 font-medium" />
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {filtered.slice((page - 1) * pageSize, page * pageSize).map((p) => (
+                    <tr key={p.userId} className="border-t">
+                      <td className="px-3 py-2">
+                        <span className="font-medium">{p.name}</span>
+                        <span className="ml-1 text-xs text-muted-foreground">
+                          (@{p.username} · {p.role})
+                        </span>
+                        {p.userId === meId && (
+                          <Badge variant="outline" className="ml-1 px-1 py-0 text-[10px]">You</Badge>
+                        )}
+                      </td>
+                      <td className="px-3 py-2 font-semibold">{p.totalMinutesLabel || fmtMin(p.totalMinutes)}</td>
+                      <td className="px-3 py-2 text-primary">{p.requestMinutesLabel || fmtMin(p.requestMinutes)}</td>
+                      <td className="px-3 py-2 text-emerald-700">{p.taskMinutesLabel || fmtMin(p.taskMinutes)}</td>
+                      <td className="px-3 py-2">{p.activeDays}</td>
+                      <td className="whitespace-nowrap px-3 py-2 text-xs text-muted-foreground">
+                        {fmtDate(p.lastActivityAt)}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2 text-xs">
+                        <a
+                          href={apiPath(`/admin/hours/${p.userId}`)}
+                          className="text-primary hover:underline"
+                        >
+                          Detail &amp; calendar →
+                        </a>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <PaginationBar
+              total={filtered.length}
+              page={page}
+              pageSize={pageSize}
+              onPageChange={setPage}
+              onPageSizeChange={setPageSize}
+              pageSizeOptions={[10, 15, 25, 50]}
+            />
+          </>
         )}
       </div>
     </div>

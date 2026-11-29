@@ -5,7 +5,7 @@ import { Breadcrumb, apiPath } from "sanapp-common-ui";
 import { notFound } from "next/navigation";
 import { fmtMinutes } from "@/lib/labels";
 import { DatePickerField } from "@app/components/DatePickerField";
-import { Card, CardContent } from "@/components/ui/card";
+import { AdminUserAnalyticsTable } from "@app/components/AdminUserAnalyticsTable";
 
 export const dynamic = "force-dynamic";
 
@@ -115,41 +115,20 @@ export default async function AdminUserAnalyticsPage({
       </form>
 
       <div className="mt-4">
-        <Card>
-          <CardContent className="overflow-x-auto p-0">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b text-left text-xs uppercase text-muted-foreground">
-                  <th className="p-3">User</th>
-                  <th className="p-3">Primary role</th>
-                  <th className="p-3 text-right">Raised</th>
-                  <th className="p-3 text-right">On behalf</th>
-                  <th className="p-3 text-right">Assigned</th>
-                  <th className="p-3 text-right">Solved (closed)</th>
-                  <th className="p-3 text-right">Work time</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map(({ u, raised, raisedFor, assigned, solved, workMinutes }) => (
-                  <tr key={u.id} className="border-b last:border-0 hover:bg-muted/40">
-                    <td className="p-3 font-medium">
-                      <a href={apiPath(`/admin/analytics/users/${u.id}${exportQs.toString() ? `?${exportQs}` : ""}`)} className="text-primary hover:underline">
-                        {u.name}
-                      </a>{" "}
-                      <span className="text-xs text-muted-foreground">({u.username})</span>
-                    </td>
-                    <td className="p-3 text-muted-foreground">{u.primaryRole?.replace(/_/g, " ").toLowerCase() ?? "—"}</td>
-                    <td className="p-3 text-right">{raised}</td>
-                    <td className="p-3 text-right">{raisedFor}</td>
-                    <td className="p-3 text-right">{assigned}</td>
-                    <td className="p-3 text-right">{solved}</td>
-                    <td className="p-3 text-right font-medium">{fmtMinutes(workMinutes)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </CardContent>
-        </Card>
+        <AdminUserAnalyticsTable
+          rows={rows.map(({ u, raised, raisedFor, assigned, solved, workMinutes }) => ({
+            id: u.id,
+            username: u.username,
+            name: u.name,
+            primaryRole: u.primaryRole,
+            raised,
+            raisedFor,
+            assigned,
+            solved,
+            workMinutes,
+          }))}
+          exportQuery={exportQs.toString()}
+        />
       </div>
     </AppShell>
   );

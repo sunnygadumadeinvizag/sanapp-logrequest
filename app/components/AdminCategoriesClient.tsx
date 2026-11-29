@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { apiPath } from "sanapp-common-ui";
 import { PRIMARY_ROLE_LABELS } from "@/lib/labels";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -37,6 +38,7 @@ type Cat = {
   requireContactTime: boolean;
   requireContactPhone: boolean;
   directAssign: boolean;
+  emailPocOnCreate: boolean;
   subCategories: {
     id: string;
     name: string;
@@ -250,6 +252,14 @@ export function AdminCategoriesClient({ initialCategories, ssoUsers }: { initial
     setCats((cs) => cs.map((c) => (c.id === catId ? { ...c, directAssign: next } : c)));
   }
 
+  function toggleEmailPoc(catId: string) {
+    const cat = cats.find((c) => c.id === catId);
+    if (!cat) return;
+    const next = !cat.emailPocOnCreate;
+    save(catId, { emailPocOnCreate: next });
+    setCats((cs) => cs.map((c) => (c.id === catId ? { ...c, emailPocOnCreate: next } : c)));
+  }
+
   function toggleSubDirect(catId: string, subId: string) {
     const cat = cats.find((c) => c.id === catId);
     if (!cat) return;
@@ -425,6 +435,16 @@ export function AdminCategoriesClient({ initialCategories, ssoUsers }: { initial
                         Requests in this category are assigned straight to the selected person (FIFO by age) — no POC queue.
                       </p>
                     )}
+                    <label className="mt-2 flex cursor-pointer items-center gap-2 text-xs text-slate-700">
+                      <Checkbox
+                        checked={c.emailPocOnCreate}
+                        onCheckedChange={() => toggleEmailPoc(c.id)}
+                        disabled={busy}
+                      />
+                      <span>
+                        Email POC(s) automatically when a new request is created (even while unassigned in queue)
+                      </span>
+                    </label>
                   </div>
 
                   {/* Category POCs */}
@@ -524,17 +544,6 @@ export function AdminCategoriesClient({ initialCategories, ssoUsers }: { initial
           );
         })}
       </div>
-
-      {ssoUsers.length > 0 && (
-        <details className="rounded-lg border bg-card p-3">
-          <summary className="cursor-pointer text-sm font-semibold">Known SSO users (for POC assignment)</summary>
-          <div className="mt-2 grid gap-1 text-xs text-muted-foreground sm:grid-cols-2">
-            {ssoUsers.map((u) => (
-              <span key={u.username}>{u.name} — <code>{u.username}</code> ({PRIMARY_ROLE_LABELS[u.primaryRole] ?? u.primaryRole})</span>
-            ))}
-          </div>
-        </details>
-      )}
 
       {/* Assign POC dialog — pick a primary role, then a person by name */}
       <Dialog open={pocDialog !== null} onOpenChange={(o) => !o && setPocDialog(null)}>

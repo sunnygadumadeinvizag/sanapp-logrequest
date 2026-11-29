@@ -27,7 +27,7 @@ export async function AppShell({
   children,
 }: {
   me: AppUserSession;
-  active?: "home" | "requests" | "queue" | "my-work" | "notifications" | "tasks" | "admin" | "hours";
+  active?: "home" | "requests" | "queue" | "my-work" | "notifications" | "tasks" | "admin" | "hours" | "supervision";
   sidebarItems: SidebarItem[];
   children: ReactNode;
 }) {
@@ -116,6 +116,11 @@ export async function AppShell({
     active: active === "hours",
   });
   baseItems.push({
+    label: "Work Supervision",
+    href: "/supervision",
+    active: active === "supervision",
+  });
+  baseItems.push({
     label: unreadCount > 0 ? `App Notifications (${unreadCount})` : "App Notifications",
     href: "/notifications",
     active: active === "notifications",
@@ -130,6 +135,7 @@ export async function AppShell({
     baseItems.push(
       { label: "App Admin Console", href: "/admin", heading: true, active: active === "admin" },
       { label: "Categories & POCs", href: "/admin/categories" },
+      { label: "POC Directory", href: "/admin/pocs" },
       { label: "Full Tracking", href: "/admin/tracking" },
       { label: "Tracking: Users", href: "/admin/analytics/users" },
       { label: "Tracking: Categories", href: "/admin/analytics/categories" },

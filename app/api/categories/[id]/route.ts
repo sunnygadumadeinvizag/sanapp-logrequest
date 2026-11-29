@@ -37,6 +37,7 @@ export async function PATCH(request: NextRequest, ctx: RouteCtx) {
   if (typeof body.requireContactTime === "boolean") data.requireContactTime = body.requireContactTime;
   if (typeof body.requireContactPhone === "boolean") data.requireContactPhone = body.requireContactPhone;
   if (typeof body.directAssign === "boolean") data.directAssign = body.directAssign;
+  if (typeof body.emailPocOnCreate === "boolean") data.emailPocOnCreate = body.emailPocOnCreate;
 
   const updated = await prisma.category.update({ where: { id }, data });
 

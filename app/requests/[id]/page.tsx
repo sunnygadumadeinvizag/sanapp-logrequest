@@ -6,6 +6,7 @@ import { RequestDetailClient } from "@app/components/RequestDetailClient";
 import { Breadcrumb } from "sanapp-common-ui";
 import { fmtIstDateTime } from "@/lib/labels";
 import { queueSlotsFor } from "@/lib/requests";
+import { canSuperviseRequest } from "@/lib/supervision";
 import { Badge } from "@/components/ui/badge";
 
 export const dynamic = "force-dynamic";
@@ -62,13 +63,15 @@ export default async function RequestDetailPage({
   });
 
   if (!r) notFound();
+  const isSupervisor = await canSuperviseRequest(me, r);
   const canView =
     me.role === "ADMIN" ||
     me.role === "POC" ||
     r.requestedById === me.id ||
     r.requestedForId === me.id ||
     r.assignedPocId === me.id ||
-    r.workers.some((w) => w.userId === me.id);
+    r.workers.some((w) => w.userId === me.id) ||
+    isSupervisor;
   if (!canView) notFound();
 
   // Its place in the queue while nobody has taken it (same category +
@@ -138,7 +141,12 @@ export default async function RequestDetailPage({
           </p>
         </div>
         <div className="flex flex-col items-end gap-1">
-          <Badge>{r.status}</Badge>
+          <div className="flex items-center gap-1.5">
+            {isSupervisor && me.role !== "ADMIN" && r.assignedPocId !== me.id && (
+              <Badge variant="secondary">Monitoring as Supervisor</Badge>
+            )}
+            <Badge>{r.status}</Badge>
+          </div>
           <span className="text-xs text-muted-foreground">
             For: {r.requestedFor.name} ({r.requestedFor.username})
           </span>

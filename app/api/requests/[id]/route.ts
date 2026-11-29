@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { sessionUser, serializeRequest, notify, fmtRequestNumber } from "@/lib/requests";
+import { canSuperviseRequest, notifySupervisors } from "@/lib/supervision";
 
 export const dynamic = "force-dynamic";
 
 type RouteCtx = { params: Promise<{ id: string }> };
 
-async function loadVisible(id: string, meId: string, role: string) {
+async function loadVisible(id: string, me: { id: string; role: string; primaryRole: string | null }) {
   const r = await prisma.request.findUnique({
     where: { id },
     include: {
@@ -23,7 +24,7 @@ async function loadVisible(id: string, meId: string, role: string) {
         orderBy: { createdAt: "asc" },
         include: {
           user: { select: { id: true, username: true, name: true } },
-          reads: { where: { userId: meId }, select: { id: true } },
+          reads: { where: { userId: me.id }, select: { id: true } },
         },
       },
       attachments: {
@@ -41,11 +42,12 @@ async function loadVisible(id: string, meId: string, role: string) {
   });
   if (!r) return null;
   const canView =
-    role === "ADMIN" ||
-    r.requestedById === meId ||
-    r.requestedForId === meId ||
-    r.assignedPocId === meId ||
-    r.workers.some((w: any) => w.userId === meId);
+    me.role === "ADMIN" ||
+    r.requestedById === me.id ||
+    r.requestedForId === me.id ||
+    r.assignedPocId === me.id ||
+    r.workers.some((w: any) => w.userId === me.id) ||
+    (await canSuperviseRequest(me, r));
   if (!canView) return null;
   return r;
 }
@@ -54,7 +56,7 @@ export async function GET(_req: NextRequest, ctx: RouteCtx) {
   const me = await sessionUser();
   if (!me) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const { id } = await ctx.params;
-  const r = await loadVisible(id, me.id, me.role);
+  const r = await loadVisible(id, me);
   if (!r) return NextResponse.json({ error: "not_found" }, { status: 404 });
 
   return NextResponse.json({
@@ -269,6 +271,17 @@ export async function PATCH(request: NextRequest, ctx: RouteCtx) {
 
   for (const n of notifyRows) {
     await notify([n.userId], n.kind, n.title, n.body, id);
+  }
+
+  if (notifyRows.length > 0 || eventRows.length > 0) {
+    const summary = eventRows.map((e) => e.message).join("; ");
+    await notifySupervisors(
+      [r.requestedById, r.requestedForId, r.assignedPocId ?? "", randomTarget?.id ?? ""],
+      [me.id, ...notifyRows.map((n) => n.userId)],
+      `Update on ${fmtRequestNumber(r.number)}`,
+      `${fmtRequestNumber(r.number)} — ${summary}`,
+      id
+    );
   }
 
   return NextResponse.json({ request: serializeRequest(updated) });

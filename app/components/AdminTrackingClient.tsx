@@ -6,8 +6,8 @@ import { apiPath } from "sanapp-common-ui";
 import { STATUS_LABELS, fmtMinutes, fmtRequestNumber } from "@/lib/labels";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
-import { Loader2, Search, ChevronLeft, ChevronRight } from "lucide-react";
+import { PaginationBar } from "./PaginationBar";
+import { Loader2, Search } from "lucide-react";
 
 type Req = {
   id: string;
@@ -39,7 +39,7 @@ export function AdminTrackingClient() {
   const [q, setQ] = useState("");
   const [debouncedQ, setDebouncedQ] = useState("");
   const [loading, setLoading] = useState(true);
-  const limit = 15;
+  const [limit, setLimit] = useState(15);
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedQ(q), 300);
@@ -65,7 +65,7 @@ export function AdminTrackingClient() {
     } finally {
       setLoading(false);
     }
-  }, [page, status, categoryId, userId, debouncedQ]);
+  }, [page, limit, status, categoryId, userId, debouncedQ]);
 
   useEffect(() => {
     load();
@@ -153,17 +153,15 @@ export function AdminTrackingClient() {
             ))}
           </div>
         )}
+        <PaginationBar
+          total={total}
+          page={page}
+          pageSize={limit}
+          onPageChange={setPage}
+          onPageSizeChange={setLimit}
+          pageSizeOptions={[10, 15, 25, 50]}
+        />
       </div>
-
-      {pages > 1 && (
-        <div className="flex items-center justify-between">
-          <p className="text-xs text-muted-foreground">{total} requests · page {page} of {pages}</p>
-          <div className="flex gap-1">
-            <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}><ChevronLeft className="h-4 w-4" /></Button>
-            <Button variant="outline" size="sm" disabled={page >= pages} onClick={() => setPage((p) => p + 1)}><ChevronRight className="h-4 w-4" /></Button>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

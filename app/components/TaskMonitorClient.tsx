@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { apiPath } from "sanapp-common-ui";
 import { Badge } from "@/components/ui/badge";
+import { PaginationBar } from "./PaginationBar";
 import { Loader2 } from "lucide-react";
 
 type SummaryRow = {
@@ -24,6 +25,8 @@ export function TaskMonitorClient() {
   const [rows, setRows] = useState<SummaryRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(15);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -131,61 +134,71 @@ export function TaskMonitorClient() {
           .
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-lg border bg-card">
-          <table className="w-full min-w-[640px] text-left text-sm">
-            <thead className="bg-muted/40 text-xs text-muted-foreground">
-              <tr>
-                <th className="px-3 py-2 font-medium">Task</th>
-                <th className="px-3 py-2 font-medium">Schedule</th>
-                <th className="px-3 py-2 font-medium">Worked</th>
-                <th className="px-3 py-2 font-medium">Missed</th>
-                <th className="px-3 py-2 font-medium">Hours</th>
-                <th className="px-3 py-2 font-medium">Now</th>
-                <th className="px-3 py-2 font-medium" />
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.taskId} className="border-t">
-                  <td className="px-3 py-2 font-medium">
-                    <a href={apiPath(`/tasks/${r.taskId}`)} className="text-primary hover:underline">
-                      {r.title}
-                    </a>
-                  </td>
-                  <td className="px-3 py-2 text-xs text-muted-foreground">{r.scheduleText}</td>
-                  <td className="px-3 py-2">{r.daysWorked}</td>
-                  <td className={`px-3 py-2 ${r.daysMissed ? "text-destructive font-medium" : ""}`}>
-                    {r.daysMissed}
-                  </td>
-                  <td className="px-3 py-2">{r.totalMinutesLabel}</td>
-                  <td className="px-3 py-2">
-                    <Badge
-                      variant={
-                        r.currentStatus === "COMPLETED"
-                          ? "default"
-                          : r.currentStatus === "MISSED"
-                            ? "destructive"
-                            : r.currentStatus === "SKIPPED"
-                              ? "secondary"
-                              : "outline"
-                      }
-                    >
-                      {r.currentStatus}
-                    </Badge>
-                  </td>
-                  <td className="whitespace-nowrap px-3 py-2 text-xs">
-                    <a href={apiPath(`/tasks/${r.taskId}/calendar`)} className="text-primary hover:underline">
-                      Calendar
-                    </a>
-                    <span className="mx-1 text-muted-foreground">·</span>
-                    <a href={apiPath(`/tasks/${r.taskId}`)} className="text-primary hover:underline">
-                      Detail
-                    </a>
-                  </td>
+        <div className="overflow-hidden rounded-lg border bg-card">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[640px] text-left text-sm">
+              <thead className="bg-muted/40 text-xs text-muted-foreground">
+                <tr>
+                  <th className="px-3 py-2 font-medium">Task</th>
+                  <th className="px-3 py-2 font-medium">Schedule</th>
+                  <th className="px-3 py-2 font-medium">Worked</th>
+                  <th className="px-3 py-2 font-medium">Missed</th>
+                  <th className="px-3 py-2 font-medium">Hours</th>
+                  <th className="px-3 py-2 font-medium">Now</th>
+                  <th className="px-3 py-2 font-medium" />
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {rows.slice((page - 1) * pageSize, page * pageSize).map((r) => (
+                  <tr key={r.taskId} className="border-t">
+                    <td className="px-3 py-2 font-medium">
+                      <a href={apiPath(`/tasks/${r.taskId}`)} className="text-primary hover:underline">
+                        {r.title}
+                      </a>
+                    </td>
+                    <td className="px-3 py-2 text-xs text-muted-foreground">{r.scheduleText}</td>
+                    <td className="px-3 py-2">{r.daysWorked}</td>
+                    <td className={`px-3 py-2 ${r.daysMissed ? "text-destructive font-medium" : ""}`}>
+                      {r.daysMissed}
+                    </td>
+                    <td className="px-3 py-2">{r.totalMinutesLabel}</td>
+                    <td className="px-3 py-2">
+                      <Badge
+                        variant={
+                          r.currentStatus === "COMPLETED"
+                            ? "default"
+                            : r.currentStatus === "MISSED"
+                              ? "destructive"
+                              : r.currentStatus === "SKIPPED"
+                                ? "secondary"
+                                : "outline"
+                        }
+                      >
+                        {r.currentStatus}
+                      </Badge>
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2 text-xs">
+                      <a href={apiPath(`/tasks/${r.taskId}/calendar`)} className="text-primary hover:underline">
+                        Calendar
+                      </a>
+                      <span className="mx-1 text-muted-foreground">·</span>
+                      <a href={apiPath(`/tasks/${r.taskId}`)} className="text-primary hover:underline">
+                        Detail
+                      </a>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <PaginationBar
+            total={rows.length}
+            page={page}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            pageSizeOptions={[10, 15, 25, 50]}
+          />
         </div>
       )}
     </div>

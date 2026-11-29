@@ -7,7 +7,8 @@ import { STATUS_LABELS } from "@/lib/labels";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Loader2, Search, ChevronLeft, ChevronRight } from "lucide-react";
+import { PaginationBar } from "./PaginationBar";
+import { Loader2, Search } from "lucide-react";
 
 type Req = {
   id: string;
@@ -40,7 +41,7 @@ export function RequestsClient({
   const [q, setQ] = useState("");
   const [categoryId, setCategoryId] = useState(sp.get("categoryId") ?? "");
   const [debouncedQ, setDebouncedQ] = useState("");
-  const limit = 10;
+  const [limit, setLimit] = useState(10);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -65,7 +66,7 @@ export function RequestsClient({
     } finally {
       setLoading(false);
     }
-  }, [scope, page, status, debouncedQ, categoryId]);
+  }, [scope, page, limit, status, debouncedQ, categoryId]);
 
   useEffect(() => {
     load();
@@ -148,23 +149,15 @@ export function RequestsClient({
             ))}
           </div>
         )}
+        <PaginationBar
+          total={total}
+          page={page}
+          pageSize={limit}
+          onPageChange={setPage}
+          onPageSizeChange={setLimit}
+          pageSizeOptions={[10, 25, 50]}
+        />
       </div>
-
-      {pages > 1 && (
-        <div className="flex items-center justify-between">
-          <p className="text-xs text-muted-foreground">
-            {total} request{total === 1 ? "" : "s"} · page {page} of {pages}
-          </p>
-          <div className="flex gap-1">
-            <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
-              <ChevronLeft className="h-4 w-4" />
-            </Button>
-            <Button variant="outline" size="sm" disabled={page >= pages} onClick={() => setPage((p) => p + 1)}>
-              <ChevronRight className="h-4 w-4" />
-            </Button>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
