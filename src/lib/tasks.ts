@@ -630,7 +630,7 @@ export async function logTaskEvent(data: {
   logId?: string | null;
   userId: string;
   periodKey?: string | null;
-  type: "CREATED" | "UPDATED" | "ATTACHMENT" | "CLEARED" | "ASSIGNEES";
+  type: "CREATED" | "UPDATED" | "ATTACHMENT" | "CLEARED" | "ASSIGNEES" | "COMMENT";
   message: string;
   minutes?: number | null;
   status?: string | null;
