@@ -69,13 +69,24 @@ export async function POST(request: NextRequest, ctx: RouteCtx) {
     if (body.file instanceof File) file = body.file as File;
   }
 
+  const commentOnly =
+    body.action === "COMMENT" ||
+    body.commentOnly === true ||
+    body.commentOnly === "true" ||
+    body.commentOnly === "1";
   const rawStatus = String(body.status);
   const status: "COMPLETED" | "SKIPPED" | "PENDING" =
     rawStatus === "COMPLETED" || rawStatus === "SKIPPED" || rawStatus === "PENDING"
       ? rawStatus
       : "COMPLETED";
-  const minutes = Math.max(0, Math.min(Number(body.minutes ?? 0) || 0, 24 * 60));
+  const minutes = commentOnly
+    ? 0
+    : Math.max(0, Math.min(Number(body.minutes ?? 0) || 0, 24 * 60));
   const note = typeof body.note === "string" ? body.note.trim() || null : null;
+
+  if (commentOnly && !note) {
+    return NextResponse.json({ error: "note_required" }, { status: 400 });
+  }
 
   const schedule: TaskSchedule = {
     recurrence: task.recurrence,
@@ -123,6 +134,49 @@ export async function POST(request: NextRequest, ctx: RouteCtx) {
     if (mime !== ALLOWED_TASK_PDF && !(file.name || "").toLowerCase().endsWith(".pdf")) {
       return NextResponse.json({ error: "unsupported_type" }, { status: 400 });
     }
+  }
+
+  if (commentOnly) {
+    const dayLabel = istDateKey(targetDate);
+    const commentLog = existing
+      ? await prisma.recurringTaskLog.update({
+          where: { id: existing.id },
+          data: {
+            ...(existing.status === "PENDING"
+              ? { note: existing.note ? `${existing.note}\n[${dayLabel}] ${note}` : note, logDate: targetDate }
+              : {}),
+          },
+          include: {
+            user: { select: { id: true, username: true, name: true } },
+            attachments: { select: { id: true, name: true, mime: true, size: true } },
+          },
+        })
+      : await prisma.recurringTaskLog.create({
+          data: {
+            taskId: task.id,
+            userId: me.id,
+            periodKey: key,
+            status: "PENDING",
+            minutes: 0,
+            note,
+            logDate: targetDate,
+          },
+          include: {
+            user: { select: { id: true, username: true, name: true } },
+            attachments: { select: { id: true, name: true, mime: true, size: true } },
+          },
+        });
+    await logTaskEvent({
+      taskId: task.id,
+      logId: commentLog.id,
+      userId: me.id,
+      periodKey: key,
+      type: "COMMENT",
+      message: `Comment for ${dayLabel} (no hours logged): ${note}`,
+      minutes: null,
+      status: null,
+    });
+    return NextResponse.json({ log: commentLog, commentOnly: true });
   }
 
   // Attachment is optional when logging/completing hours.

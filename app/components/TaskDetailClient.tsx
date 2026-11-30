@@ -88,6 +88,7 @@ type Task = {
   user?: Participant;
   assignees: Participant[];
   viewers?: Participant[];
+  requesters?: Participant[];
   participants: Participant[];
   isCreator: boolean;
   canLog?: boolean;
@@ -151,6 +152,7 @@ export function TaskDetailClient({ initialTask, meId }: { initialTask: Task; meI
   const [logNote, setLogNote] = useState("");
   const [logDate, setLogDate] = useState(todayIST());
   const [logFile, setLogFile] = useState<File | null>(null);
+  const [logCommentOnly, setLogCommentOnly] = useState(false);
   const [clearTarget, setClearTarget] = useState<TaskLog | null>(null);
   const [editOpen, setEditOpen] = useState(false);
   const [editTitle, setEditTitle] = useState("");
@@ -188,11 +190,18 @@ export function TaskDetailClient({ initialTask, meId }: { initialTask: Task; meI
 
   const hasPdfOnCurrent = (task.currentLog?.attachments?.length ?? 0) > 0;
 
-  async function postLog(status: string, minutes = 0, note = "", date?: string, file?: File | null) {
+  async function postLog(
+    status: string,
+    minutes = 0,
+    note = "",
+    date?: string,
+    file?: File | null,
+    commentOnly = false
+  ) {
     setBusy(true);
     try {
       let res: Response;
-      if (status === "COMPLETED" && file) {
+      if (!commentOnly && status === "COMPLETED" && file) {
         const fd = new FormData();
         fd.set("status", status);
         fd.set("minutes", String(minutes));
@@ -207,13 +216,19 @@ export function TaskDetailClient({ initialTask, meId }: { initialTask: Task; meI
         res = await fetch(apiPath(`/api/tasks/${task.id}/log`), {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ status, minutes, note, date: date || undefined }),
+          body: JSON.stringify(
+            commentOnly
+              ? { action: "COMMENT", commentOnly: true, note, date: date || undefined }
+              : { status, minutes, note, date: date || undefined }
+          ),
         });
       }
       const d = await res.json();
       if (!res.ok) {
         if (d?.error === "pdf_required") {
           flash(false, "PDF required to close this day (max 1 MB).");
+        } else if (d?.error === "note_required") {
+          flash(false, "Enter a comment for this day.");
         } else {
           flash(false, d?.error ?? "Could not save log");
         }
@@ -229,9 +244,11 @@ export function TaskDetailClient({ initialTask, meId }: { initialTask: Task; meI
       });
       flash(
         true,
-        status === "COMPLETED"
-          ? `Closed ${date || log.periodKey}${date && date !== todayIST() ? " (past date)" : ""}`
-          : "Updated"
+        commentOnly
+          ? `Comment saved for ${date || todayIST()} (no hours logged)`
+          : status === "COMPLETED"
+            ? `Closed ${date || log.periodKey}${date && date !== todayIST() ? " (past date)" : ""}`
+            : "Updated"
       );
       loadMeta();
       router.refresh();
@@ -383,13 +400,34 @@ export function TaskDetailClient({ initialTask, meId }: { initialTask: Task; meI
               ))}
             </>
           )}
+          {(task.requesters?.length ?? 0) > 0 && (
+            <>
+              {" · Requested by: "}
+              {(task.requesters ?? []).map((r, i) => (
+                <span key={r.id}>
+                  {i > 0 && ", "}
+                  <span className={r.id === meId ? "font-medium text-foreground" : ""}>
+                    {r.id === meId ? "You" : r.name}
+                  </span>
+                </span>
+              ))}
+            </>
+          )}
         </p>
 
         <div className="mt-3 flex flex-wrap gap-1.5">
           {task.active && task.canLog !== false && (
             <>
-              <Button size="sm" onClick={() => { setLogDate(todayIST()); setLogFile(null); setLogOpen(true); }}>
+              <Button size="sm" onClick={() => { setLogDate(todayIST()); setLogFile(null); setLogCommentOnly(false); setLogOpen(true); }}>
                 <Clock className="mr-1 h-3 w-3" /> Log / close day
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => { setLogDate(todayIST()); setLogFile(null); setLogNote(""); setLogCommentOnly(true); setLogOpen(true); }}
+                title="Post a status comment for this day without logging hours"
+              >
+                Add comment
               </Button>
               <Button
                 size="sm"
@@ -634,6 +672,13 @@ export function TaskDetailClient({ initialTask, meId }: { initialTask: Task; meI
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
+            <label className="flex cursor-pointer items-center gap-2 rounded-md border bg-muted/20 px-3 py-2 text-sm font-medium">
+              <Checkbox
+                checked={logCommentOnly}
+                onCheckedChange={(v) => setLogCommentOnly(v === true)}
+              />
+              <span>Comment only for this day (do not log hours)</span>
+            </label>
             <div className="space-y-2">
               <Label htmlFor="td-date">Date</Label>
               <DatePicker
@@ -649,76 +694,80 @@ export function TaskDetailClient({ initialTask, meId }: { initialTask: Task; meI
                   : "Past date — the comment explains what was done then."}
               </p>
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="td-min">Minutes</Label>
-              <Input
-                id="td-min"
-                type="number"
-                min={0}
-                max={1440}
-                value={logMinutes}
-                onChange={(e) => setLogMinutes(e.target.value)}
-              />
-              <div className="flex flex-wrap gap-1.5">
-                {[15, 30, 60, 120].map((m) => (
-                  <Button
-                    key={m}
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setLogMinutes(String(m))}
-                  >
-                    {m} min
-                  </Button>
-                ))}
+            {!logCommentOnly && (
+              <div className="space-y-2">
+                <Label htmlFor="td-min">Minutes</Label>
+                <Input
+                  id="td-min"
+                  type="number"
+                  min={0}
+                  max={1440}
+                  value={logMinutes}
+                  onChange={(e) => setLogMinutes(e.target.value)}
+                />
+                <div className="flex flex-wrap gap-1.5">
+                  {[15, 30, 60, 120].map((m) => (
+                    <Button
+                      key={m}
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setLogMinutes(String(m))}
+                    >
+                      {m} min
+                    </Button>
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
             <div className="space-y-2">
               <Label htmlFor="td-note">
-                Comment {logDate !== todayIST() ? "(required for past dates)" : "(optional)"}
+                Comment {logCommentOnly ? "(required — no hours will be logged)" : logDate !== todayIST() ? "(required for past dates)" : "(optional)"}
               </Label>
               <Textarea
                 id="td-note"
                 rows={2}
                 value={logNote}
                 onChange={(e) => setLogNote(e.target.value)}
-                placeholder="What did you do?"
+                placeholder={logCommentOnly ? "e.g. Someone else is working on this / waiting for update" : "What did you do?"}
               />
             </div>
-            <div className="space-y-2 rounded-lg border border-dashed p-3">
-              <Label htmlFor="td-pdf">Attachment (optional PDF — max 1 MB)</Label>
-              <Input
-                id="td-pdf"
-                type="file"
-                accept="application/pdf,.pdf"
-                onChange={(e) => {
-                  const f = e.target.files?.[0] ?? null;
-                  if (f && f.size > 1024 * 1024) {
-                    flash(false, "PDF must be 1 MB or smaller.");
-                    e.target.value = "";
-                    setLogFile(null);
-                    return;
-                  }
-                  if (f && f.type && f.type !== "application/pdf") {
-                    flash(false, "Only PDF files are allowed.");
-                    e.target.value = "";
-                    setLogFile(null);
-                    return;
-                  }
-                  setLogFile(f);
-                }}
-              />
-              {logFile && (
-                <p className="text-xs text-muted-foreground">
-                  {logFile.name} · {Math.round(logFile.size / 1024)} KB
-                </p>
-              )}
-              {hasPdfOnCurrent && !logFile && (
-                <p className="text-xs text-muted-foreground">
-                  A PDF is already on this period — replace it by choosing a new file.
-                </p>
-              )}
-            </div>
+            {!logCommentOnly && (
+              <div className="space-y-2 rounded-lg border border-dashed p-3">
+                <Label htmlFor="td-pdf">Attachment (optional PDF — max 1 MB)</Label>
+                <Input
+                  id="td-pdf"
+                  type="file"
+                  accept="application/pdf,.pdf"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0] ?? null;
+                    if (f && f.size > 1024 * 1024) {
+                      flash(false, "PDF must be 1 MB or smaller.");
+                      e.target.value = "";
+                      setLogFile(null);
+                      return;
+                    }
+                    if (f && f.type && f.type !== "application/pdf") {
+                      flash(false, "Only PDF files are allowed.");
+                      e.target.value = "";
+                      setLogFile(null);
+                      return;
+                    }
+                    setLogFile(f);
+                  }}
+                />
+                {logFile && (
+                  <p className="text-xs text-muted-foreground">
+                    {logFile.name} · {Math.round(logFile.size / 1024)} KB
+                  </p>
+                )}
+                {hasPdfOnCurrent && !logFile && (
+                  <p className="text-xs text-muted-foreground">
+                    A PDF is already on this period — replace it by choosing a new file.
+                  </p>
+                )}
+              </div>
+            )}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setLogOpen(false)} disabled={busy}>
@@ -727,16 +776,21 @@ export function TaskDetailClient({ initialTask, meId }: { initialTask: Task; meI
             <Button
               disabled={busy}
               onClick={async () => {
-                if (logDate !== todayIST() && !logNote.trim()) {
+                if (logCommentOnly && !logNote.trim()) {
+                  flash(false, "Enter a comment for this day.");
+                  return;
+                }
+                if (!logCommentOnly && logDate !== todayIST() && !logNote.trim()) {
                   flash(false, "Add a comment explaining the past-date entry.");
                   return;
                 }
                 const ok = await postLog(
                   "COMPLETED",
-                  Number(logMinutes) || 0,
+                  logCommentOnly ? 0 : (Number(logMinutes) || 0),
                   logNote,
                   logDate,
-                  logFile
+                  logCommentOnly ? null : logFile,
+                  logCommentOnly
                 );
                 if (ok) {
                   setLogOpen(false);
@@ -746,7 +800,7 @@ export function TaskDetailClient({ initialTask, meId }: { initialTask: Task; meI
               }}
             >
               {busy ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : null}
-              Save &amp; close day
+              {logCommentOnly ? "Save comment" : "Save & close day"}
             </Button>
           </DialogFooter>
         </DialogContent>

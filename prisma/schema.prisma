@@ -70,6 +70,7 @@ model AppUser {
   recurringTasks RecurringTask[] // tasks this user created
   taskAssignments TaskAssignee[] // tasks assigned to this user
   taskViewers     TaskViewer[] // tasks this user can view
+  taskRequests    TaskRequester[] // tasks requested by this user
   taskLogs       RecurringTaskLog[] // work logs this user has entered
   taskLogUploads TaskLogAttachment[] // PDFs this user uploaded on task logs
   taskLogEvents  TaskLogEvent[] // audit rows this user produced
@@ -312,6 +313,7 @@ model RecurringTask {
   updatedAt       DateTime         @updatedAt
   assignees       TaskAssignee[]
   viewers         TaskViewer[]
+  requesters      TaskRequester[]
   logs            RecurringTaskLog[]
   events          TaskLogEvent[]
   @@index([userId, active])
@@ -331,6 +333,18 @@ model TaskAssignee {
 
 // Viewers who can monitor progress, logs, and attachments on a task without being required to log hours.
 model TaskViewer {
+  id        String        @id @default(uuid())
+  taskId    String
+  task      RecurringTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  userId    String
+  user      AppUser       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime      @default(now())
+  @@unique([taskId, userId])
+  @@index([userId])
+}
+
+// Requesters (self and/or other users) who requested this task and can monitor its status and logged hours.
+model TaskRequester {
   id        String        @id @default(uuid())
   taskId    String
   task      RecurringTask @relation(fields: [taskId], references: [id], onDelete: Cascade)

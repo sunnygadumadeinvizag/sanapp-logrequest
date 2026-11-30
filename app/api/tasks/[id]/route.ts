@@ -131,7 +131,25 @@ export async function PATCH(request: NextRequest, ctx: RouteCtx) {
     replaceViewers = foundViewers.map((u) => ({ userId: u.id }));
   }
 
+  let replaceRequesters: { userId: string }[] | null = null;
+  if (Array.isArray(body.requesterIds)) {
+    const rIds = [...new Set((body.requesterIds as unknown[]).map((x) => String(x)).filter(Boolean))];
+    const foundRequesters = rIds.length
+      ? await prisma.appUser.findMany({ where: { id: { in: rIds } }, select: { id: true } })
+      : [];
+    replaceRequesters = foundRequesters.map((u) => ({ userId: u.id }));
+  }
+
   const updated = await prisma.$transaction(async (tx) => {
+    if (replaceRequesters) {
+      await tx.taskRequester.deleteMany({ where: { taskId: id } });
+      if (replaceRequesters.length) {
+        await tx.taskRequester.createMany({
+          data: replaceRequesters.map((r) => ({ taskId: id, userId: r.userId })),
+          skipDuplicates: true,
+        });
+      }
+    }
     if (replaceViewers) {
       await tx.taskViewer.deleteMany({ where: { taskId: id } });
       if (replaceViewers.length) {
@@ -177,6 +195,7 @@ export async function PATCH(request: NextRequest, ctx: RouteCtx) {
         user: { select: { id: true, username: true, name: true } },
         assignees: { include: { user: { select: { id: true, username: true, name: true } } } },
         viewers: { include: { user: { select: { id: true, username: true, name: true } } } },
+        requesters: { include: { user: { select: { id: true, username: true, name: true } } } },
         logs: {
           orderBy: { periodKey: "desc" },
           take: 60,

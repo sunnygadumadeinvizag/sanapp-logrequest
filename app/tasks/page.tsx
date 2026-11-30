@@ -24,6 +24,7 @@ export default async function TasksPage() {
         { userId: me.id },
         { assignees: { some: { userId: me.id } } },
         { viewers: { some: { userId: me.id } } },
+        { requesters: { some: { userId: me.id } } },
       ],
     },
     orderBy: { createdAt: "desc" },
@@ -31,6 +32,7 @@ export default async function TasksPage() {
       user: { select: { id: true, username: true, name: true } },
       assignees: { include: { user: { select: { id: true, username: true, name: true } } } },
       viewers: { include: { user: { select: { id: true, username: true, name: true } } } },
+      requesters: { include: { user: { select: { id: true, username: true, name: true } } } },
       logs: {
         orderBy: [{ periodKey: "desc" }, { loggedAt: "desc" }],
         take: 80,
@@ -68,6 +70,7 @@ export default async function TasksPage() {
       user: t.user,
       assignees: t.assignees.map((a) => a.user),
       viewers: t.viewers.map((v) => v.user),
+      requesters: t.requesters.map((r) => r.user),
       participants: [
         t.user,
         ...t.assignees.map((a) => a.user),

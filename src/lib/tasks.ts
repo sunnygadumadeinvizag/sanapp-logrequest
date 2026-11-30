@@ -251,17 +251,18 @@ export async function canLogOnTask(
   return count > 0;
 }
 
-/** True when the user may view a task's logs/calendar/audit (incl. POC oversight & viewers). */
+/** True when the user may view a task's logs/calendar/audit (incl. POC oversight, viewers & requesters). */
 export async function canViewTask(
   task: { id: string; userId: string },
   me: { id: string; role: string }
 ): Promise<boolean> {
   if (me.role === "ADMIN" || me.role === "POC") return true;
   if (await canLogOnTask(task, me)) return true;
-  const viewerCount = await prisma.taskViewer.count({
-    where: { taskId: task.id, userId: me.id },
-  });
-  return viewerCount > 0;
+  const [viewerCount, requesterCount] = await Promise.all([
+    prisma.taskViewer.count({ where: { taskId: task.id, userId: me.id } }),
+    prisma.taskRequester.count({ where: { taskId: task.id, userId: me.id } }),
+  ]);
+  return viewerCount > 0 || requesterCount > 0;
 }
 
 export const MAX_PDF_BYTES = 1024 * 1024; // 1 MB

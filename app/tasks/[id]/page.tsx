@@ -30,6 +30,7 @@ export default async function TaskDetailPage({ params }: Ctx) {
       user: { select: { id: true, username: true, name: true } },
       assignees: { include: { user: { select: { id: true, username: true, name: true } } } },
       viewers: { include: { user: { select: { id: true, username: true, name: true } } } },
+      requesters: { include: { user: { select: { id: true, username: true, name: true } } } },
       logs: {
         orderBy: [{ periodKey: "desc" }, { loggedAt: "desc" }],
         take: 120,
@@ -84,6 +85,7 @@ export default async function TaskDetailPage({ params }: Ctx) {
     user: task.user,
     assignees: task.assignees.map((a) => a.user),
     viewers: task.viewers.map((v) => v.user),
+    requesters: task.requesters.map((r) => r.user),
     participants,
     isCreator: task.userId === me.id,
     canLog:

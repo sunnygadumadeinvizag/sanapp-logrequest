@@ -55,8 +55,10 @@ export function NewTaskForm({
   const [specificDate, setSpecificDate] = useState("");
   const [assigneeIds, setAssigneeIds] = useState<string[]>([]);
   const [viewerIds, setViewerIds] = useState<string[]>([]);
+  const [requesterIds, setRequesterIds] = useState<string[]>([meId]);
   const [assigneeSearch, setAssigneeSearch] = useState("");
   const [viewerSearch, setViewerSearch] = useState("");
+  const [requesterSearch, setRequesterSearch] = useState("");
   const [reminder, setReminder] = useState(false);
   const [reminderTime, setReminderTime] = useState("09:00");
   const [busy, setBusy] = useState(false);
@@ -80,12 +82,24 @@ export function NewTaskForm({
     );
   }, [others, viewerSearch]);
 
+  const filteredRequesters = useMemo(() => {
+    const q = requesterSearch.trim().toLowerCase();
+    if (!q) return others;
+    return others.filter(
+      (u) => u.name.toLowerCase().includes(q) || u.username.toLowerCase().includes(q)
+    );
+  }, [others, requesterSearch]);
+
   function toggleAssignee(id: string) {
     setAssigneeIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
   }
 
   function toggleViewer(id: string) {
     setViewerIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
+  }
+
+  function toggleRequester(id: string) {
+    setRequesterIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
   }
 
   async function submit(e: React.FormEvent) {
@@ -119,6 +133,7 @@ export function NewTaskForm({
               : undefined,
           assigneeIds,
           viewerIds,
+          requesterIds,
           reminderEnabled: reminder,
           reminderTime: reminder ? reminderTime : undefined,
         }),
@@ -382,6 +397,57 @@ export function NewTaskForm({
         {viewerIds.length > 0 && (
           <p className="mt-2 text-xs text-primary">
             {viewerIds.length} viewer{viewerIds.length === 1 ? "" : "s"} selected
+          </p>
+        )}
+      </div>
+
+      <div className="rounded-lg border p-3">
+        <Label className="text-sm font-medium">Requested by (self and/or other users)</Label>
+        <p className="mb-2 text-xs text-muted-foreground">
+          Everyone listed here can monitor this task&apos;s status, comments, and logged hours.
+        </p>
+        <label className="mb-2 flex cursor-pointer items-center gap-2 rounded-md border bg-muted/20 px-2 py-1.5 text-sm font-medium">
+          <Checkbox
+            checked={requesterIds.includes(meId)}
+            onCheckedChange={() => toggleRequester(meId)}
+          />
+          <span>Self (you)</span>
+        </label>
+        {others.length > 0 && (
+          <div className="relative mb-2">
+            <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-2.5" />
+            <Input
+              value={requesterSearch}
+              onChange={(e) => setRequesterSearch(e.target.value)}
+              placeholder="Search additional requesters…"
+              className="h-8 pl-8 text-xs"
+            />
+          </div>
+        )}
+        {filteredRequesters.length > 0 && (
+          <div className="max-h-44 space-y-1.5 overflow-y-auto">
+            {filteredRequesters.map((u) => (
+              <label
+                key={u.id}
+                className="flex cursor-pointer items-center gap-2 rounded-md border px-2 py-1.5 text-sm hover:bg-muted/40"
+              >
+                <Checkbox
+                  checked={requesterIds.includes(u.id)}
+                  onCheckedChange={() => toggleRequester(u.id)}
+                />
+                <span className="min-w-0 flex-1 truncate">
+                  {u.name}{" "}
+                  <span className="text-xs text-muted-foreground">
+                    (@{u.username} · {u.role})
+                  </span>
+                </span>
+              </label>
+            ))}
+          </div>
+        )}
+        {requesterIds.length > 0 && (
+          <p className="mt-2 text-xs text-primary">
+            {requesterIds.length} requester{requesterIds.length === 1 ? "" : "s"} selected
           </p>
         )}
       </div>

@@ -97,6 +97,11 @@ function serialize(t: any, meId: string) {
         v.user ? { id: v.user.id, username: v.user.username, name: v.user.name } : null
       )
       .filter(Boolean),
+    requesters: (t.requesters ?? [])
+      .map((r: any) =>
+        r.user ? { id: r.user.id, username: r.user.username, name: r.user.name } : null
+      )
+      .filter(Boolean),
     participants,
     isCreator: t.userId === meId,
     canLog:
@@ -121,6 +126,7 @@ export async function GET() {
         { userId: me.id },
         { assignees: { some: { userId: me.id } } },
         { viewers: { some: { userId: me.id } } },
+        { requesters: { some: { userId: me.id } } },
       ],
     },
     orderBy: { createdAt: "desc" },
@@ -128,6 +134,7 @@ export async function GET() {
       user: { select: { id: true, username: true, name: true } },
       assignees: { include: { user: { select: { id: true, username: true, name: true } } } },
       viewers: { include: { user: { select: { id: true, username: true, name: true } } } },
+      requesters: { include: { user: { select: { id: true, username: true, name: true } } } },
       logs: {
         orderBy: { periodKey: "desc" },
         take: 60,
@@ -231,6 +238,19 @@ export async function POST(request: NextRequest) {
     viewers = foundViewers.map((u) => ({ userId: u.id }));
   }
 
+  // Requesters: people (including self and/or others) who requested the task
+  // and can monitor its status and logged hours. Defaults to [me.id] when omitted.
+  const rawRequesters: unknown[] = Array.isArray(body.requesterIds) ? body.requesterIds : [me.id];
+  const requesterIds = [...new Set(rawRequesters.map((x) => String(x)).filter(Boolean))];
+  let requesters: { userId: string }[] = [];
+  if (requesterIds.length > 0) {
+    const foundRequesters = await prisma.appUser.findMany({
+      where: { id: { in: requesterIds } },
+      select: { id: true },
+    });
+    requesters = foundRequesters.map((u) => ({ userId: u.id }));
+  }
+
   const reminderTime =
     typeof body.reminderTime === "string" && /^\d{2}:\d{2}$/.test(body.reminderTime)
       ? body.reminderTime
@@ -264,6 +284,7 @@ export async function POST(request: NextRequest) {
       reminderTime,
       assignees: { create: assignees },
       viewers: { create: viewers },
+      requesters: { create: requesters },
       logs: {
         create: dueUserIds.map((uid) => ({
           userId: uid,
@@ -276,6 +297,7 @@ export async function POST(request: NextRequest) {
       user: { select: { id: true, username: true, name: true } },
       assignees: { include: { user: { select: { id: true, username: true, name: true } } } },
       viewers: { include: { user: { select: { id: true, username: true, name: true } } } },
+      requesters: { include: { user: { select: { id: true, username: true, name: true } } } },
       logs: { include: { user: { select: { id: true, username: true, name: true } } } },
     },
   });

@@ -72,6 +72,7 @@ type Task = {
   user?: Participant;
   assignees: Participant[];
   viewers?: Participant[];
+  requesters?: Participant[];
   participants: Participant[];
   isCreator: boolean;
   canLog?: boolean;
@@ -153,6 +154,7 @@ export function TasksClient({
   const [logNote, setLogNote] = useState("");
   const [logDate, setLogDate] = useState(todayIST());
   const [logFile, setLogFile] = useState<File | null>(null);
+  const [logCommentOnly, setLogCommentOnly] = useState(false);
 
   // Edit dialog state
   const [editTarget, setEditTarget] = useState<Task | null>(null);
@@ -168,6 +170,7 @@ export function TasksClient({
   const [editReminderTime, setEditReminderTime] = useState("09:00");
   const [editAssignees, setEditAssignees] = useState<string[]>([]);
   const [editViewers, setEditViewers] = useState<string[]>([]);
+  const [editRequesters, setEditRequesters] = useState<string[]>([]);
 
   const flash = (ok: boolean, text: string) => {
     setMsg(ok ? text : null);
@@ -199,12 +202,13 @@ export function TasksClient({
     minutes = 0,
     note = "",
     date?: string,
-    file?: File | null
+    file?: File | null,
+    commentOnly = false
   ) {
     setBusyId(task.id);
     try {
       let res: Response;
-      if (status === "COMPLETED" && file) {
+      if (!commentOnly && status === "COMPLETED" && file) {
         const fd = new FormData();
         fd.set("status", status);
         fd.set("minutes", String(minutes));
@@ -216,7 +220,11 @@ export function TasksClient({
         res = await fetch(apiPath(`/api/tasks/${task.id}/log`), {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ status, minutes, note, date: date || undefined }),
+          body: JSON.stringify(
+            commentOnly
+              ? { action: "COMMENT", commentOnly: true, note, date: date || undefined }
+              : { status, minutes, note, date: date || undefined }
+          ),
         });
       }
       const d = await res.json();
@@ -225,16 +233,20 @@ export function TasksClient({
           false,
           d?.error === "pdf_required"
             ? "PDF required to close this day (max 1 MB)."
-            : (d?.error ?? "Could not save log")
+            : d?.error === "note_required"
+              ? "Please enter a comment."
+              : (d?.error ?? "Could not save log")
         );
         return false;
       }
       applyLog(task.id, d.log);
       flash(
         true,
-        status === "COMPLETED"
-          ? `Logged for ${d.log.periodKey}${date && date !== todayIST() ? " (past date)" : ""}`
-          : "Updated"
+        commentOnly
+          ? `Comment saved for ${date || todayIST()} (no hours logged)`
+          : status === "COMPLETED"
+            ? `Logged for ${d.log.periodKey}${date && date !== todayIST() ? " (past date)" : ""}`
+            : "Updated"
       );
       router.refresh();
       return true;
@@ -292,6 +304,7 @@ export function TasksClient({
           reminderTime: editReminder ? editReminderTime : null,
           assigneeIds: editAssignees,
           viewerIds: editViewers,
+          requesterIds: editRequesters,
         }),
       });
       const d = await res.json();
@@ -313,12 +326,13 @@ export function TasksClient({
     }
   }
 
-  function openLog(t: Task) {
+  function openLog(t: Task, commentOnly = false) {
     setLogTarget(t);
     setLogMinutes(String(t.currentLog?.minutes || 30));
-    setLogNote(t.currentLog?.note ?? "");
+    setLogNote(commentOnly ? "" : (t.currentLog?.note ?? ""));
     setLogDate(todayIST());
     setLogFile(null);
+    setLogCommentOnly(commentOnly);
   }
 
   function openEdit(t: Task) {
@@ -337,6 +351,7 @@ export function TasksClient({
     setEditReminderTime(t.reminderTime ?? "09:00");
     setEditAssignees(t.assignees.map((a) => a.id));
     setEditViewers((t.viewers ?? []).map((v) => v.id));
+    setEditRequesters((t.requesters ?? []).map((r) => r.id));
   }
 
   const totalThisPeriod = tasks.reduce((s, t) => s + (t.currentLog?.minutes ?? 0), 0);
@@ -540,13 +555,22 @@ export function TasksClient({
                   <div className="flex w-full flex-wrap items-center gap-1.5 sm:w-auto sm:shrink-0 sm:justify-end">
                     {t.active && t.canLog !== false && (
                       <>
-                        <Button size="sm" onClick={() => openLog(t)} disabled={busyId === t.id}>
+                        <Button size="sm" onClick={() => openLog(t, false)} disabled={busyId === t.id}>
                           <Clock className="mr-1 h-3 w-3" /> Log time
                         </Button>
                         <Button
                           size="sm"
+                          variant="outline"
+                          onClick={() => openLog(t, true)}
+                          disabled={busyId === t.id}
+                          title="Post a status comment for this day without logging hours"
+                        >
+                          Comment
+                        </Button>
+                        <Button
+                          size="sm"
                           variant="secondary"
-                          onClick={() => openLog(t)}
+                          onClick={() => openLog(t, false)}
                           disabled={busyId === t.id}
                           title="Log hours and mark this period done"
                         >
@@ -622,12 +646,21 @@ export function TasksClient({
       <Dialog open={logTarget !== null} onOpenChange={(o) => !o && setLogTarget(null)}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Log time — {logTarget?.title}</DialogTitle>
+            <DialogTitle>{logCommentOnly ? "Add comment" : "Log time"} — {logTarget?.title}</DialogTitle>
             <DialogDescription>
-              Record minutes and a comment. Closing the day requires a proof PDF (max 1 MB). Sunday and past dates are allowed.
+              {logCommentOnly
+                ? "Post a comment/status update for this day without logging any hours."
+                : "Record minutes and a comment. Attachment is optional (max 1 MB). Sunday and past dates are allowed."}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
+            <label className="flex cursor-pointer items-center gap-2 rounded-md border bg-muted/20 px-3 py-2 text-sm font-medium">
+              <Checkbox
+                checked={logCommentOnly}
+                onCheckedChange={(v) => setLogCommentOnly(v === true)}
+              />
+              <span>Comment only for this day (do not log hours)</span>
+            </label>
             <div className="space-y-2">
               <Label htmlFor="log-date">Date</Label>
               <DatePicker
@@ -643,69 +676,75 @@ export function TasksClient({
                   : `Past date — the comment explains what was done then.`}
               </p>
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="log-minutes">Minutes</Label>
-              <Input
-                id="log-minutes"
-                type="number"
-                min={0}
-                max={1440}
-                value={logMinutes}
-                onChange={(e) => setLogMinutes(e.target.value)}
-              />
-              <div className="flex flex-wrap gap-1.5">
-                {[15, 30, 60, 120].map((m) => (
-                  <Button
-                    key={m}
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setLogMinutes(String(m))}
-                  >
-                    {m} min
-                  </Button>
-                ))}
+            {!logCommentOnly && (
+              <div className="space-y-2">
+                <Label htmlFor="log-minutes">Minutes</Label>
+                <Input
+                  id="log-minutes"
+                  type="number"
+                  min={0}
+                  max={1440}
+                  value={logMinutes}
+                  onChange={(e) => setLogMinutes(e.target.value)}
+                />
+                <div className="flex flex-wrap gap-1.5">
+                  {[15, 30, 60, 120].map((m) => (
+                    <Button
+                      key={m}
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setLogMinutes(String(m))}
+                    >
+                      {m} min
+                    </Button>
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
             <div className="space-y-2">
-              <Label htmlFor="log-note">Comment {logDate !== todayIST() ? "(required for past dates)" : "(optional)"}</Label>
+              <Label htmlFor="log-note">
+                Comment {logCommentOnly ? "(required — no hours will be logged)" : logDate !== todayIST() ? "(required for past dates)" : "(optional)"}
+              </Label>
               <Textarea
                 id="log-note"
                 rows={2}
                 value={logNote}
                 onChange={(e) => setLogNote(e.target.value)}
-                placeholder="What did you do?"
+                placeholder={logCommentOnly ? "e.g. Someone else is working on this / waiting for update" : "What did you do?"}
               />
             </div>
-            <div className="space-y-2 rounded-lg border border-dashed p-3">
-              <Label htmlFor="log-pdf">Attachment (optional PDF — max 1 MB)</Label>
-              <Input
-                id="log-pdf"
-                type="file"
-                accept="application/pdf,.pdf"
-                onChange={(e) => {
-                  const f = e.target.files?.[0] ?? null;
-                  if (f && f.size > 1024 * 1024) {
-                    flash(false, "PDF must be 1 MB or smaller.");
-                    e.target.value = "";
-                    setLogFile(null);
-                    return;
-                  }
-                  if (f && f.type && f.type !== "application/pdf") {
-                    flash(false, "Only PDF files are allowed.");
-                    e.target.value = "";
-                    setLogFile(null);
-                    return;
-                  }
-                  setLogFile(f);
-                }}
-              />
-              {logFile && (
-                <p className="text-xs text-muted-foreground">
-                  {logFile.name} · {Math.round(logFile.size / 1024)} KB
-                </p>
-              )}
-            </div>
+            {!logCommentOnly && (
+              <div className="space-y-2 rounded-lg border border-dashed p-3">
+                <Label htmlFor="log-pdf">Attachment (optional PDF — max 1 MB)</Label>
+                <Input
+                  id="log-pdf"
+                  type="file"
+                  accept="application/pdf,.pdf"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0] ?? null;
+                    if (f && f.size > 1024 * 1024) {
+                      flash(false, "PDF must be 1 MB or smaller.");
+                      e.target.value = "";
+                      setLogFile(null);
+                      return;
+                    }
+                    if (f && f.type && f.type !== "application/pdf") {
+                      flash(false, "Only PDF files are allowed.");
+                      e.target.value = "";
+                      setLogFile(null);
+                      return;
+                    }
+                    setLogFile(f);
+                  }}
+                />
+                {logFile && (
+                  <p className="text-xs text-muted-foreground">
+                    {logFile.name} · {Math.round(logFile.size / 1024)} KB
+                  </p>
+                )}
+              </div>
+            )}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setLogTarget(null)} disabled={busyId === logTarget?.id}>
@@ -714,17 +753,22 @@ export function TasksClient({
             <Button
               onClick={async () => {
                 if (!logTarget) return;
-                if (logDate !== todayIST() && !logNote.trim()) {
+                if (logCommentOnly && !logNote.trim()) {
+                  flash(false, "Enter a comment for this day.");
+                  return;
+                }
+                if (!logCommentOnly && logDate !== todayIST() && !logNote.trim()) {
                   flash(false, "Add a comment explaining the past-date entry.");
                   return;
                 }
                 const ok = await postLog(
                   logTarget,
                   "COMPLETED",
-                  Number(logMinutes) || 0,
+                  logCommentOnly ? 0 : (Number(logMinutes) || 0),
                   logNote,
                   logDate,
-                  logFile
+                  logCommentOnly ? null : logFile,
+                  logCommentOnly
                 );
                 if (ok) {
                   setLogTarget(null);
@@ -734,7 +778,7 @@ export function TasksClient({
               disabled={busyId === logTarget?.id}
             >
               {busyId === logTarget?.id ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : null}
-              Save &amp; close day
+              {logCommentOnly ? "Save comment" : "Save & close day"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -934,6 +978,48 @@ export function TasksClient({
                     ))}
                 </div>
               )}
+            </div>
+            <div className="rounded-lg border p-3">
+              <Label className="text-sm font-medium">Requested by (self and/or other users)</Label>
+              <p className="mb-2 text-xs text-muted-foreground">
+                Everyone listed here can monitor this task&apos;s status and logged hours.
+              </p>
+              <label className="mb-2 flex cursor-pointer items-center gap-2 rounded-md border bg-muted/20 px-2 py-1.5 text-sm font-medium">
+                <Checkbox
+                  checked={editRequesters.includes(meId)}
+                  onCheckedChange={() =>
+                    setEditRequesters((ids) =>
+                      ids.includes(meId) ? ids.filter((x) => x !== meId) : [...ids, meId]
+                    )
+                  }
+                />
+                <span>Self (you)</span>
+              </label>
+              <div className="max-h-40 space-y-1.5 overflow-y-auto">
+                {users
+                  .filter((u) => u.id !== meId)
+                  .map((u) => (
+                    <label
+                      key={u.id}
+                      className="flex cursor-pointer items-center gap-2 rounded-md border px-2 py-1.5 text-sm hover:bg-muted/40"
+                    >
+                      <Checkbox
+                        checked={editRequesters.includes(u.id)}
+                        onCheckedChange={() =>
+                          setEditRequesters((ids) =>
+                            ids.includes(u.id) ? ids.filter((x) => x !== u.id) : [...ids, u.id]
+                          )
+                        }
+                      />
+                      <span className="min-w-0 flex-1 truncate">
+                        {u.name}{" "}
+                        <span className="text-xs text-muted-foreground">
+                          (@{u.username} · {u.role})
+                        </span>
+                      </span>
+                    </label>
+                  ))}
+              </div>
             </div>
             <div className="rounded-lg border p-3">
               <label className="flex cursor-pointer items-center gap-2 text-sm font-medium">
