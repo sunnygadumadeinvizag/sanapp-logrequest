@@ -69,6 +69,7 @@ model AppUser {
   addedWorkers   RequestWorker[] @relation("WorkerAddedBy")
   recurringTasks RecurringTask[] // tasks this user created
   taskAssignments TaskAssignee[] // tasks assigned to this user
+  taskViewers     TaskViewer[] // tasks this user can view
   taskLogs       RecurringTaskLog[] // work logs this user has entered
   taskLogUploads TaskLogAttachment[] // PDFs this user uploaded on task logs
   taskLogEvents  TaskLogEvent[] // audit rows this user produced
@@ -275,6 +276,7 @@ model RequestAttachment {
 // On-screen notifications (never email). Created when requests are raised,
 // assigned, moved, commented on or closed.
 enum TaskRecurrence {
+  OPEN // no definite schedule / optional due date (non-recurring)
   DAILY
   WEEKLY
   MONTHLY
@@ -309,6 +311,7 @@ model RecurringTask {
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
   assignees       TaskAssignee[]
+  viewers         TaskViewer[]
   logs            RecurringTaskLog[]
   events          TaskLogEvent[]
   @@index([userId, active])
@@ -316,6 +319,18 @@ model RecurringTask {
 
 // Participants (other than the creator) who must log work against a task.
 model TaskAssignee {
+  id        String        @id @default(uuid())
+  taskId    String
+  task      RecurringTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  userId    String
+  user      AppUser       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime      @default(now())
+  @@unique([taskId, userId])
+  @@index([userId])
+}
+
+// Viewers who can monitor progress, logs, and attachments on a task without being required to log hours.
+model TaskViewer {
   id        String        @id @default(uuid())
   taskId    String
   task      RecurringTask @relation(fields: [taskId], references: [id], onDelete: Cascade)

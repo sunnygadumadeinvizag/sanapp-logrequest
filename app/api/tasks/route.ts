@@ -13,6 +13,7 @@ import {
 export const dynamic = "force-dynamic";
 
 const RECURRENCES = [
+  "OPEN",
   "DAILY",
   "WEEKLY",
   "MONTHLY",
@@ -91,8 +92,16 @@ function serialize(t: any, meId: string) {
         a.user ? { id: a.user.id, username: a.user.username, name: a.user.name } : null
       )
       .filter(Boolean),
+    viewers: (t.viewers ?? [])
+      .map((v: any) =>
+        v.user ? { id: v.user.id, username: v.user.username, name: v.user.name } : null
+      )
+      .filter(Boolean),
     participants,
     isCreator: t.userId === meId,
+    canLog:
+      t.userId === meId ||
+      (t.assignees ?? []).some((a: any) => a.userId === meId || a.user?.id === meId),
     currentLog: mine ? serializeLog(mine) : null,
     currentPeriod: cur,
     logs: logs.map(serializeLog),
@@ -107,11 +116,18 @@ export async function GET() {
 
   await syncTaskLogs(me.id);
   const tasks = await prisma.recurringTask.findMany({
-    where: { OR: [{ userId: me.id }, { assignees: { some: { userId: me.id } } }] },
+    where: {
+      OR: [
+        { userId: me.id },
+        { assignees: { some: { userId: me.id } } },
+        { viewers: { some: { userId: me.id } } },
+      ],
+    },
     orderBy: { createdAt: "desc" },
     include: {
       user: { select: { id: true, username: true, name: true } },
       assignees: { include: { user: { select: { id: true, username: true, name: true } } } },
+      viewers: { include: { user: { select: { id: true, username: true, name: true } } } },
       logs: {
         orderBy: { periodKey: "desc" },
         take: 60,
@@ -178,10 +194,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "bad_month_of_year" }, { status: 400 });
     }
   }
-  if (recurrence === "ONE_TIME") {
-    specificDate = istDateFromString(String(body.specificDate ?? ""));
-    if (!specificDate) {
-      return NextResponse.json({ error: "bad_specific_date" }, { status: 400 });
+  if (recurrence === "ONE_TIME" || recurrence === "OPEN") {
+    const rawDate = typeof body.specificDate === "string" ? body.specificDate.trim() : "";
+    if (rawDate) {
+      specificDate = istDateFromString(rawDate);
+      if (!specificDate) {
+        return NextResponse.json({ error: "bad_specific_date" }, { status: 400 });
+      }
     }
   }
 
@@ -197,6 +216,19 @@ export async function POST(request: NextRequest) {
       select: { id: true },
     });
     assignees = found.map((u) => ({ userId: u.id }));
+  }
+
+  // Viewers: people who can view the work happening on this task without
+  // being required to log hours.
+  const rawViewers: unknown[] = Array.isArray(body.viewerIds) ? body.viewerIds : [];
+  const viewerIds = [...new Set(rawViewers.map((x) => String(x)).filter((x) => x && x !== me.id))];
+  let viewers: { userId: string }[] = [];
+  if (viewerIds.length > 0) {
+    const foundViewers = await prisma.appUser.findMany({
+      where: { id: { in: viewerIds } },
+      select: { id: true },
+    });
+    viewers = foundViewers.map((u) => ({ userId: u.id }));
   }
 
   const reminderTime =
@@ -231,6 +263,7 @@ export async function POST(request: NextRequest) {
       reminderEnabled: body.reminderEnabled !== false,
       reminderTime,
       assignees: { create: assignees },
+      viewers: { create: viewers },
       logs: {
         create: dueUserIds.map((uid) => ({
           userId: uid,
@@ -242,6 +275,7 @@ export async function POST(request: NextRequest) {
     include: {
       user: { select: { id: true, username: true, name: true } },
       assignees: { include: { user: { select: { id: true, username: true, name: true } } } },
+      viewers: { include: { user: { select: { id: true, username: true, name: true } } } },
       logs: { include: { user: { select: { id: true, username: true, name: true } } } },
     },
   });

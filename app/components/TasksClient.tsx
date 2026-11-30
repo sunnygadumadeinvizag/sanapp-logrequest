@@ -71,14 +71,17 @@ type Task = {
   createdAt: string;
   user?: Participant;
   assignees: Participant[];
+  viewers?: Participant[];
   participants: Participant[];
   isCreator: boolean;
+  canLog?: boolean;
   currentPeriod: string;
   currentLog: TaskLog | null;
   logs: TaskLog[];
 };
 
 const REC_LABELS: Record<string, string> = {
+  OPEN: "No definite time / No due date",
   DAILY: "Daily",
   WEEKLY: "Weekly",
   MONTHLY: "Monthly",
@@ -164,6 +167,7 @@ export function TasksClient({
   const [editReminder, setEditReminder] = useState(true);
   const [editReminderTime, setEditReminderTime] = useState("09:00");
   const [editAssignees, setEditAssignees] = useState<string[]>([]);
+  const [editViewers, setEditViewers] = useState<string[]>([]);
 
   const flash = (ok: boolean, text: string) => {
     setMsg(ok ? text : null);
@@ -283,10 +287,11 @@ export function TasksClient({
           dayOfMonth: Number(editDayOfMonth),
           monthOfYear: Number(editMonthOfYear),
           anchorMonth: Number(editAnchorMonth),
-          specificDate: editSpecificDate || undefined,
+          specificDate: editSpecificDate || "",
           reminderEnabled: editReminder,
           reminderTime: editReminder ? editReminderTime : null,
           assigneeIds: editAssignees,
+          viewerIds: editViewers,
         }),
       });
       const d = await res.json();
@@ -331,6 +336,7 @@ export function TasksClient({
     setEditReminder(t.reminderEnabled);
     setEditReminderTime(t.reminderTime ?? "09:00");
     setEditAssignees(t.assignees.map((a) => a.id));
+    setEditViewers((t.viewers ?? []).map((v) => v.id));
   }
 
   const totalThisPeriod = tasks.reduce((s, t) => s + (t.currentLog?.minutes ?? 0), 0);
@@ -532,7 +538,7 @@ export function TasksClient({
                   </div>
 
                   <div className="flex w-full flex-wrap items-center gap-1.5 sm:w-auto sm:shrink-0 sm:justify-end">
-                    {t.active && (
+                    {t.active && t.canLog !== false && (
                       <>
                         <Button size="sm" onClick={() => openLog(t)} disabled={busyId === t.id}>
                           <Clock className="mr-1 h-3 w-3" /> Log time
@@ -542,7 +548,7 @@ export function TasksClient({
                           variant="secondary"
                           onClick={() => openLog(t)}
                           disabled={busyId === t.id}
-                          title="Close this day — PDF required (max 1 MB)"
+                          title="Log hours and mark this period done"
                         >
                           <CheckCircle2 className="mr-1 h-3 w-3" /> Done
                         </Button>
@@ -557,7 +563,7 @@ export function TasksClient({
                         </Button>
                       </>
                     )}
-                    {t.active && (status === "COMPLETED" || status === "SKIPPED") && (
+                    {t.active && t.canLog !== false && (status === "COMPLETED" || status === "SKIPPED") && (
                       <Button
                         size="sm"
                         variant="ghost"
@@ -672,7 +678,7 @@ export function TasksClient({
               />
             </div>
             <div className="space-y-2 rounded-lg border border-dashed p-3">
-              <Label htmlFor="log-pdf">Proof PDF (required to close) — max 1 MB</Label>
+              <Label htmlFor="log-pdf">Attachment (optional PDF — max 1 MB)</Label>
               <Input
                 id="log-pdf"
                 type="file"
@@ -710,10 +716,6 @@ export function TasksClient({
                 if (!logTarget) return;
                 if (logDate !== todayIST() && !logNote.trim()) {
                   flash(false, "Add a comment explaining the past-date entry.");
-                  return;
-                }
-                if (!logFile) {
-                  flash(false, "Attach a PDF (max 1 MB) to close this day.");
                   return;
                 }
                 const ok = await postLog(
@@ -783,14 +785,25 @@ export function TasksClient({
                   </Select>
                 </div>
               )}
-              {editRecurrence === "ONE_TIME" && (
+              {(editRecurrence === "ONE_TIME" || editRecurrence === "OPEN") && (
                 <div className="space-y-2">
-                  <Label htmlFor="edit-specific">Due date</Label>
+                  <div className="flex items-center justify-between">
+                    <Label htmlFor="edit-specific">Due date (optional)</Label>
+                    {editSpecificDate && (
+                      <button
+                        type="button"
+                        className="text-xs text-primary hover:underline"
+                        onClick={() => setEditSpecificDate("")}
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
                   <DatePicker
                     id="edit-specific"
                     value={editSpecificDate}
                     onChange={setEditSpecificDate}
-                    placeholder="Pick due date"
+                    placeholder="No due date (optional)"
                     className="h-9 w-full"
                   />
                 </div>
@@ -872,6 +885,41 @@ export function TasksClient({
                           checked={editAssignees.includes(u.id)}
                           onCheckedChange={() =>
                             setEditAssignees((ids) =>
+                              ids.includes(u.id) ? ids.filter((x) => x !== u.id) : [...ids, u.id]
+                            )
+                          }
+                        />
+                        <span className="min-w-0 flex-1 truncate">
+                          {u.name}{" "}
+                          <span className="text-xs text-muted-foreground">
+                            (@{u.username} · {u.role})
+                          </span>
+                        </span>
+                      </label>
+                    ))}
+                </div>
+              )}
+            </div>
+            <div className="rounded-lg border p-3">
+              <Label className="text-sm font-medium">Viewers (optional)</Label>
+              <p className="mb-2 text-xs text-muted-foreground">
+                Viewers can see all logged hours, comments, and attachments on this task.
+              </p>
+              {users.filter((u) => u.id !== meId).length === 0 ? (
+                <p className="text-sm text-muted-foreground">No other users yet.</p>
+              ) : (
+                <div className="max-h-40 space-y-1.5 overflow-y-auto">
+                  {users
+                    .filter((u) => u.id !== meId)
+                    .map((u) => (
+                      <label
+                        key={u.id}
+                        className="flex cursor-pointer items-center gap-2 rounded-md border px-2 py-1.5 text-sm hover:bg-muted/40"
+                      >
+                        <Checkbox
+                          checked={editViewers.includes(u.id)}
+                          onCheckedChange={() =>
+                            setEditViewers((ids) =>
                               ids.includes(u.id) ? ids.filter((x) => x !== u.id) : [...ids, u.id]
                             )
                           }

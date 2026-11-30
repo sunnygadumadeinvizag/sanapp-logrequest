@@ -98,8 +98,10 @@ export async function POST(request: NextRequest, ctx: RouteCtx) {
   let key: string;
   if (typeof body.periodKey === "string" && body.periodKey) {
     key = body.periodKey;
+  } else if (task.recurrence === "OPEN") {
+    key = istDateKey(targetDate);
   } else if (task.recurrence === "ONE_TIME") {
-    key = periodKeyFor(schedule, task.specificDate ?? targetDate);
+    key = task.specificDate ? periodKeyFor(schedule, task.specificDate) : istDateKey(targetDate);
   } else {
     key = periodKeyFor(schedule, targetDate);
   }
@@ -123,13 +125,7 @@ export async function POST(request: NextRequest, ctx: RouteCtx) {
     }
   }
 
-  // Closing (COMPLETED) the day requires a PDF unless one is already stored.
-  if (status === "COMPLETED") {
-    const hasPdf = (existing?.attachments?.length ?? 0) > 0;
-    if (!hasPdf && !file) {
-      return NextResponse.json({ error: "pdf_required" }, { status: 400 });
-    }
-  }
+  // Attachment is optional when logging/completing hours.
 
   const finishing = status === "COMPLETED" || status === "SKIPPED";
   const wasComplete = existing?.status === "COMPLETED";

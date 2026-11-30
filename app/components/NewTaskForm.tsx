@@ -16,7 +16,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Loader2 } from "lucide-react";
+import { Loader2, Search } from "lucide-react";
 
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const MONTHS = [
@@ -25,13 +25,14 @@ const MONTHS = [
 ];
 
 const RECURRENCES: { value: string; label: string }[] = [
+  { value: "OPEN", label: "No definite time / No due date (non-recurring)" },
+  { value: "ONE_TIME", label: "One-time (optional due date)" },
   { value: "DAILY", label: "Daily" },
   { value: "WEEKLY", label: "Weekly" },
   { value: "MONTHLY", label: "Monthly" },
   { value: "QUARTERLY", label: "Quarterly" },
   { value: "HALF_YEARLY", label: "Half-yearly" },
   { value: "YEARLY", label: "Yearly" },
-  { value: "ONE_TIME", label: "One-time (specific date)" },
 ];
 
 type UserOption = { id: string; username: string; name: string; role: string };
@@ -46,22 +47,45 @@ export function NewTaskForm({
   const router = useRouter();
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
-  const [recurrence, setRecurrence] = useState("DAILY");
+  const [recurrence, setRecurrence] = useState("OPEN");
   const [weekday, setWeekday] = useState("1");
   const [dayOfMonth, setDayOfMonth] = useState("1");
   const [monthOfYear, setMonthOfYear] = useState(String(new Date().getMonth() + 1));
   const [anchorMonth, setAnchorMonth] = useState(String(new Date().getMonth() + 1));
   const [specificDate, setSpecificDate] = useState("");
   const [assigneeIds, setAssigneeIds] = useState<string[]>([]);
-  const [reminder, setReminder] = useState(true);
+  const [viewerIds, setViewerIds] = useState<string[]>([]);
+  const [assigneeSearch, setAssigneeSearch] = useState("");
+  const [viewerSearch, setViewerSearch] = useState("");
+  const [reminder, setReminder] = useState(false);
   const [reminderTime, setReminderTime] = useState("09:00");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const others = useMemo(() => users.filter((u) => u.id !== meId), [users, meId]);
 
+  const filteredAssignees = useMemo(() => {
+    const q = assigneeSearch.trim().toLowerCase();
+    if (!q) return others;
+    return others.filter(
+      (u) => u.name.toLowerCase().includes(q) || u.username.toLowerCase().includes(q)
+    );
+  }, [others, assigneeSearch]);
+
+  const filteredViewers = useMemo(() => {
+    const q = viewerSearch.trim().toLowerCase();
+    if (!q) return others;
+    return others.filter(
+      (u) => u.name.toLowerCase().includes(q) || u.username.toLowerCase().includes(q)
+    );
+  }, [others, viewerSearch]);
+
   function toggleAssignee(id: string) {
     setAssigneeIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
+  }
+
+  function toggleViewer(id: string) {
+    setViewerIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
   }
 
   async function submit(e: React.FormEvent) {
@@ -69,10 +93,6 @@ export function NewTaskForm({
     setError(null);
     if (!title.trim()) {
       setError("Title is required.");
-      return;
-    }
-    if (recurrence === "ONE_TIME" && !specificDate) {
-      setError("Pick the date this one-time task is due.");
       return;
     }
     setBusy(true);
@@ -93,8 +113,12 @@ export function NewTaskForm({
             recurrence === "QUARTERLY" || recurrence === "HALF_YEARLY"
               ? Number(anchorMonth)
               : undefined,
-          specificDate: recurrence === "ONE_TIME" ? specificDate : undefined,
+          specificDate:
+            (recurrence === "ONE_TIME" || recurrence === "OPEN") && specificDate
+              ? specificDate
+              : undefined,
           assigneeIds,
+          viewerIds,
           reminderEnabled: reminder,
           reminderTime: reminder ? reminderTime : undefined,
         }),
@@ -127,7 +151,7 @@ export function NewTaskForm({
         <Label htmlFor="title">Title *</Label>
         <Input
           id="title"
-          placeholder="e.g. Daily backup, Quarterly audit, Yearly renewal"
+          placeholder="e.g. Lab calibration, Server audit, Daily backup"
           value={title}
           onChange={(e) => setTitle(e.target.value)}
         />
@@ -146,8 +170,14 @@ export function NewTaskForm({
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-1.5">
-          <Label>Repeats</Label>
-          <Select value={recurrence} onValueChange={setRecurrence}>
+          <Label>Schedule / Repeats</Label>
+          <Select
+            value={recurrence}
+            onValueChange={(v) => {
+              setRecurrence(v);
+              if (v !== "OPEN" && v !== "ONE_TIME") setReminder(true);
+            }}
+          >
             <SelectTrigger>
               <SelectValue />
             </SelectTrigger>
@@ -179,16 +209,30 @@ export function NewTaskForm({
           </div>
         )}
 
-        {recurrence === "ONE_TIME" && (
+        {(recurrence === "OPEN" || recurrence === "ONE_TIME") && (
           <div className="space-y-1.5">
-            <Label htmlFor="specific-date">Due date *</Label>
+            <div className="flex items-center justify-between">
+              <Label htmlFor="specific-date">Due date (optional)</Label>
+              {specificDate && (
+                <button
+                  type="button"
+                  className="text-xs text-primary hover:underline"
+                  onClick={() => setSpecificDate("")}
+                >
+                  Clear date
+                </button>
+              )}
+            </div>
             <DatePicker
               id="specific-date"
               value={specificDate}
               onChange={setSpecificDate}
-              placeholder="Pick due date"
+              placeholder="No due date (optional)"
               className="h-9 w-full"
             />
+            <p className="text-xs text-muted-foreground">
+              Leave blank if this task has no definite time or due date.
+            </p>
           </div>
         )}
 
@@ -254,11 +298,22 @@ export function NewTaskForm({
           Assigned people (and you, the creator) can each log time and comments for this task.
           Leave everyone unchecked to keep it a personal task.
         </p>
-        {others.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No other users yet.</p>
+        {others.length > 0 && (
+          <div className="relative mb-2">
+            <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-2.5" />
+            <Input
+              value={assigneeSearch}
+              onChange={(e) => setAssigneeSearch(e.target.value)}
+              placeholder="Search users to assign…"
+              className="h-8 pl-8 text-xs"
+            />
+          </div>
+        )}
+        {filteredAssignees.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No matching users.</p>
         ) : (
-          <div className="max-h-48 space-y-1.5 overflow-y-auto">
-            {others.map((u) => (
+          <div className="max-h-44 space-y-1.5 overflow-y-auto">
+            {filteredAssignees.map((u) => (
               <label
                 key={u.id}
                 className="flex cursor-pointer items-center gap-2 rounded-md border px-2 py-1.5 text-sm hover:bg-muted/40"
@@ -285,11 +340,58 @@ export function NewTaskForm({
       </div>
 
       <div className="rounded-lg border p-3">
+        <Label className="text-sm font-medium">Viewers (optional)</Label>
+        <p className="mb-2 text-xs text-muted-foreground">
+          Add people who can view all work, logged hours, comments, and attachments on this task
+          (even for personal tasks), without being required to log hours themselves.
+        </p>
+        {others.length > 0 && (
+          <div className="relative mb-2">
+            <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-2.5" />
+            <Input
+              value={viewerSearch}
+              onChange={(e) => setViewerSearch(e.target.value)}
+              placeholder="Search users to add as viewers…"
+              className="h-8 pl-8 text-xs"
+            />
+          </div>
+        )}
+        {filteredViewers.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No matching users.</p>
+        ) : (
+          <div className="max-h-44 space-y-1.5 overflow-y-auto">
+            {filteredViewers.map((u) => (
+              <label
+                key={u.id}
+                className="flex cursor-pointer items-center gap-2 rounded-md border px-2 py-1.5 text-sm hover:bg-muted/40"
+              >
+                <Checkbox
+                  checked={viewerIds.includes(u.id)}
+                  onCheckedChange={() => toggleViewer(u.id)}
+                />
+                <span className="min-w-0 flex-1 truncate">
+                  {u.name}{" "}
+                  <span className="text-xs text-muted-foreground">
+                    (@{u.username} · {u.role})
+                  </span>
+                </span>
+              </label>
+            ))}
+          </div>
+        )}
+        {viewerIds.length > 0 && (
+          <p className="mt-2 text-xs text-primary">
+            {viewerIds.length} viewer{viewerIds.length === 1 ? "" : "s"} selected
+          </p>
+        )}
+      </div>
+
+      <div className="rounded-lg border p-3">
         <label className="flex cursor-pointer items-center gap-2 text-sm font-medium">
           <Checkbox checked={reminder} onCheckedChange={(v) => setReminder(v === true)} />
-          Remind participants when this task is due
+          Remind participants at a specific time (optional)
         </label>
-        {reminder && (
+        {reminder ? (
           <div className="mt-3 max-w-[12rem] space-y-1.5">
             <Label htmlFor="reminder-time">Reminder time (IST)</Label>
             <Input
@@ -302,6 +404,10 @@ export function NewTaskForm({
               The reminder appears in each participant&apos;s notification bell at this time.
             </p>
           </div>
+        ) : (
+          <p className="mt-1 text-xs text-muted-foreground">
+            No definite reminder time set.
+          </p>
         )}
       </div>
 

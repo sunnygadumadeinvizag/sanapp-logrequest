@@ -8,6 +8,7 @@ export const dynamic = "force-dynamic";
 type RouteCtx = { params: Promise<{ id: string }> };
 
 const RECURRENCES = [
+  "OPEN",
   "DAILY",
   "WEEKLY",
   "MONTHLY",
@@ -56,9 +57,18 @@ export async function PATCH(request: NextRequest, ctx: RouteCtx) {
     data.monthOfYear = r === "YEARLY" ? Number(body.monthOfYear ?? 1) : null;
     data.anchorMonth =
       r === "QUARTERLY" || r === "HALF_YEARLY" ? Number(body.anchorMonth ?? new Date().getUTCMonth() + 1) : null;
-    data.specificDate = r === "ONE_TIME" ? istDateFromString(String(body.specificDate ?? "")) : null;
-    if (r === "ONE_TIME" && !data.specificDate) {
-      return NextResponse.json({ error: "bad_specific_date" }, { status: 400 });
+    const rawSpec = typeof body.specificDate === "string" ? body.specificDate.trim() : "";
+    if (r === "ONE_TIME" || r === "OPEN") {
+      if (rawSpec) {
+        data.specificDate = istDateFromString(rawSpec);
+        if (!data.specificDate) {
+          return NextResponse.json({ error: "bad_specific_date" }, { status: 400 });
+        }
+      } else {
+        data.specificDate = null;
+      }
+    } else {
+      data.specificDate = null;
     }
   } else {
     // Same recurrence — allow tweaking the relevant knobs.
@@ -78,10 +88,15 @@ export async function PATCH(request: NextRequest, ctx: RouteCtx) {
       const m = Number(body.anchorMonth);
       if (Number.isInteger(m) && m >= 1 && m <= 12) data.anchorMonth = m;
     }
-    if (task.recurrence === "ONE_TIME" && body.specificDate !== undefined) {
-      const d = istDateFromString(String(body.specificDate));
-      if (!d) return NextResponse.json({ error: "bad_specific_date" }, { status: 400 });
-      data.specificDate = d;
+    if ((task.recurrence === "ONE_TIME" || task.recurrence === "OPEN") && body.specificDate !== undefined) {
+      const rawSpec = typeof body.specificDate === "string" ? body.specificDate.trim() : "";
+      if (!rawSpec) {
+        data.specificDate = null;
+      } else {
+        const d = istDateFromString(rawSpec);
+        if (!d) return NextResponse.json({ error: "bad_specific_date" }, { status: 400 });
+        data.specificDate = d;
+      }
     }
   }
 
@@ -101,7 +116,31 @@ export async function PATCH(request: NextRequest, ctx: RouteCtx) {
     replaceAssignees = found.map((u) => ({ userId: u.id }));
   }
 
+  let replaceViewers: { userId: string }[] | null = null;
+  if (Array.isArray(body.viewerIds)) {
+    const vIds = [
+      ...new Set(
+        (body.viewerIds as unknown[])
+          .map((x) => String(x))
+          .filter((x) => x && x !== me.id)
+      ),
+    ];
+    const foundViewers = vIds.length
+      ? await prisma.appUser.findMany({ where: { id: { in: vIds } }, select: { id: true } })
+      : [];
+    replaceViewers = foundViewers.map((u) => ({ userId: u.id }));
+  }
+
   const updated = await prisma.$transaction(async (tx) => {
+    if (replaceViewers) {
+      await tx.taskViewer.deleteMany({ where: { taskId: id } });
+      if (replaceViewers.length) {
+        await tx.taskViewer.createMany({
+          data: replaceViewers.map((v) => ({ taskId: id, userId: v.userId })),
+          skipDuplicates: true,
+        });
+      }
+    }
     if (replaceAssignees) {
       await tx.taskAssignee.deleteMany({ where: { taskId: id } });
       if (replaceAssignees.length) {
@@ -137,6 +176,7 @@ export async function PATCH(request: NextRequest, ctx: RouteCtx) {
       include: {
         user: { select: { id: true, username: true, name: true } },
         assignees: { include: { user: { select: { id: true, username: true, name: true } } } },
+        viewers: { include: { user: { select: { id: true, username: true, name: true } } } },
         logs: {
           orderBy: { periodKey: "desc" },
           take: 60,

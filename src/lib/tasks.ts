@@ -5,6 +5,7 @@ import { notify } from "@/lib/requests";
 const IST_OFFSET_MS = (5 * 60 + 30) * 60 * 1000;
 
 export type TaskRecurrence =
+  | "OPEN"
   | "DAILY"
   | "WEEKLY"
   | "MONTHLY"
@@ -94,10 +95,20 @@ function cycleMonth(schedule: TaskSchedule, year: number, month: number): number
 export function periodKeyFor(schedule: TaskSchedule | string, d: Date = new Date()): string {
   const s: TaskSchedule = typeof schedule === "string" ? { recurrence: schedule } : schedule;
   const r = s.recurrence;
-  if (r === "DAILY" || r === "ONE_TIME") {
-    if (r === "ONE_TIME" && s.specificDate) {
+  if (r === "OPEN") {
+    if (s.specificDate) {
       const dt = typeof s.specificDate === "string" ? new Date(s.specificDate) : s.specificDate;
       return istDateKey(dt);
+    }
+    return "OPEN";
+  }
+  if (r === "DAILY" || r === "ONE_TIME") {
+    if (r === "ONE_TIME") {
+      if (s.specificDate) {
+        const dt = typeof s.specificDate === "string" ? new Date(s.specificDate) : s.specificDate;
+        return istDateKey(dt);
+      }
+      return "OPEN";
     }
     return istDateKey(d);
   }
@@ -140,7 +151,7 @@ export function isScheduledDay(schedule: TaskSchedule, d: Date = new Date()): bo
   const r = schedule.recurrence;
   if (r === "DAILY") return true;
   if (r === "WEEKLY") return weekday === (schedule.weekday ?? 1);
-  if (r === "ONE_TIME") {
+  if (r === "ONE_TIME" || r === "OPEN") {
     if (!schedule.specificDate) return false;
     const dt =
       typeof schedule.specificDate === "string"
@@ -171,7 +182,7 @@ export function nextScheduledDate(schedule: TaskSchedule, d: Date = new Date()):
     const diff = (target - wd + 7) % 7;
     return new Date(d.getTime() + diff * 86400000).toISOString().slice(0, 10);
   }
-  if (r === "ONE_TIME") {
+  if (r === "ONE_TIME" || r === "OPEN") {
     if (!schedule.specificDate) return "";
     const dt =
       typeof schedule.specificDate === "string"
@@ -240,13 +251,17 @@ export async function canLogOnTask(
   return count > 0;
 }
 
-/** True when the user may view a task's logs/calendar/audit (incl. POC oversight). */
+/** True when the user may view a task's logs/calendar/audit (incl. POC oversight & viewers). */
 export async function canViewTask(
   task: { id: string; userId: string },
   me: { id: string; role: string }
 ): Promise<boolean> {
   if (me.role === "ADMIN" || me.role === "POC") return true;
-  return canLogOnTask(task, me);
+  if (await canLogOnTask(task, me)) return true;
+  const viewerCount = await prisma.taskViewer.count({
+    where: { taskId: task.id, userId: me.id },
+  });
+  return viewerCount > 0;
 }
 
 export const MAX_PDF_BYTES = 1024 * 1024; // 1 MB
@@ -671,12 +686,22 @@ export async function syncTaskLogs(userId?: string): Promise<void> {
         // still mark any pending log missed below via periodKey comparison
       }
 
+      const isOpenNoDue =
+        (task.recurrence === "OPEN" || task.recurrence === "ONE_TIME") && !task.specificDate;
+
       for (const uid of scoped) {
-        // Missed: any PENDING log whose period is before the current key.
-        await prisma.recurringTaskLog.updateMany({
-          where: { taskId: task.id, userId: uid, status: "PENDING", periodKey: { lt: currentPeriod } },
-          data: { status: "MISSED" },
-        });
+        if (!isOpenNoDue) {
+          // Missed: any PENDING log whose period is before the current key.
+          await prisma.recurringTaskLog.updateMany({
+            where: {
+              taskId: task.id,
+              userId: uid,
+              status: "PENDING",
+              periodKey: { lt: currentPeriod, not: "OPEN" },
+            },
+            data: { status: "MISSED" },
+          });
+        }
 
         // Current period log must exist (skipDuplicates avoids P2002 race under concurrent requests).
         await prisma.recurringTaskLog.createMany({
@@ -795,6 +820,12 @@ export function scheduleDescription(task: TaskSchedule): string {
     "July", "August", "September", "October", "November", "December",
   ];
   const r = task.recurrence;
+  if (r === "OPEN") {
+    if (!task.specificDate) return "No definite time / No due date";
+    const dt =
+      typeof task.specificDate === "string" ? new Date(task.specificDate) : task.specificDate;
+    return `Due by ${istDateKey(dt)}`;
+  }
   if (r === "DAILY") return "Every day";
   if (r === "WEEKLY") return `Every ${days[task.weekday ?? 0] ?? "Monday"}`;
   if (r === "ONE_TIME") {

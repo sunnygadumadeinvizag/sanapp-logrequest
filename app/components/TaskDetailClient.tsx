@@ -87,8 +87,10 @@ type Task = {
   createdAt: string;
   user?: Participant;
   assignees: Participant[];
+  viewers?: Participant[];
   participants: Participant[];
   isCreator: boolean;
+  canLog?: boolean;
   currentPeriod: string;
   currentLog: TaskLog | null;
   logs: TaskLog[];
@@ -368,10 +370,23 @@ export function TaskDetailClient({ initialTask, meId }: { initialTask: Task; meI
               ))}
             </>
           )}
+          {(task.viewers?.length ?? 0) > 0 && (
+            <>
+              {" · Viewers: "}
+              {(task.viewers ?? []).map((v, i) => (
+                <span key={v.id}>
+                  {i > 0 && ", "}
+                  <span className={v.id === meId ? "font-medium text-foreground" : ""}>
+                    {v.id === meId ? "You" : v.name}
+                  </span>
+                </span>
+              ))}
+            </>
+          )}
         </p>
 
         <div className="mt-3 flex flex-wrap gap-1.5">
-          {task.active && (
+          {task.active && task.canLog !== false && (
             <>
               <Button size="sm" onClick={() => { setLogDate(todayIST()); setLogFile(null); setLogOpen(true); }}>
                 <Clock className="mr-1 h-3 w-3" /> Log / close day
@@ -381,12 +396,11 @@ export function TaskDetailClient({ initialTask, meId }: { initialTask: Task; meI
                 variant="secondary"
                 disabled={busy}
                 onClick={() => {
-                  // Closing always goes through the dialog so the PDF can be attached.
                   setLogDate(todayIST());
                   setLogFile(null);
                   setLogOpen(true);
                 }}
-                title="Requires a PDF (max 1 MB)"
+                title="Log hours and mark done"
               >
                 <CheckCircle2 className="mr-1 h-3 w-3" /> Done
               </Button>
@@ -401,11 +415,6 @@ export function TaskDetailClient({ initialTask, meId }: { initialTask: Task; meI
             </>
           )}
         </div>
-        {!hasPdfOnCurrent && status === "PENDING" && (
-          <p className="mt-2 text-xs text-amber-700">
-            Closing this day requires a proof PDF ≤ 1 MB.
-          </p>
-        )}
       </div>
 
       {stats && (
@@ -621,7 +630,7 @@ export function TaskDetailClient({ initialTask, meId }: { initialTask: Task; meI
           <DialogHeader>
             <DialogTitle>Log time — {task.title}</DialogTitle>
             <DialogDescription>
-              Closing a day requires a proof PDF (max 1 MB). Sunday and past dates are allowed with a comment.
+              Record hours worked and optional notes. PDF attachment is optional (max 1 MB). Sunday and past dates are allowed with a comment.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
@@ -677,7 +686,7 @@ export function TaskDetailClient({ initialTask, meId }: { initialTask: Task; meI
               />
             </div>
             <div className="space-y-2 rounded-lg border border-dashed p-3">
-              <Label htmlFor="td-pdf">Proof PDF (required to close) — max 1 MB</Label>
+              <Label htmlFor="td-pdf">Attachment (optional PDF — max 1 MB)</Label>
               <Input
                 id="td-pdf"
                 type="file"
@@ -720,10 +729,6 @@ export function TaskDetailClient({ initialTask, meId }: { initialTask: Task; meI
               onClick={async () => {
                 if (logDate !== todayIST() && !logNote.trim()) {
                   flash(false, "Add a comment explaining the past-date entry.");
-                  return;
-                }
-                if (!logFile && !hasPdfOnCurrent) {
-                  flash(false, "Attach a PDF (max 1 MB) to close this day.");
                   return;
                 }
                 const ok = await postLog(

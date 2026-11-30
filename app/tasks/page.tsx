@@ -19,11 +19,18 @@ export default async function TasksPage() {
 
   await syncTaskLogs(me.id);
   const tasks = await prisma.recurringTask.findMany({
-    where: { OR: [{ userId: me.id }, { assignees: { some: { userId: me.id } } }] },
+    where: {
+      OR: [
+        { userId: me.id },
+        { assignees: { some: { userId: me.id } } },
+        { viewers: { some: { userId: me.id } } },
+      ],
+    },
     orderBy: { createdAt: "desc" },
     include: {
       user: { select: { id: true, username: true, name: true } },
       assignees: { include: { user: { select: { id: true, username: true, name: true } } } },
+      viewers: { include: { user: { select: { id: true, username: true, name: true } } } },
       logs: {
         orderBy: [{ periodKey: "desc" }, { loggedAt: "desc" }],
         take: 80,
@@ -60,6 +67,7 @@ export default async function TasksPage() {
       createdAt: t.createdAt.toISOString(),
       user: t.user,
       assignees: t.assignees.map((a) => a.user),
+      viewers: t.viewers.map((v) => v.user),
       participants: [
         t.user,
         ...t.assignees.map((a) => a.user),
@@ -69,6 +77,7 @@ export default async function TasksPage() {
         name: string;
       }[],
       isCreator: t.userId === me.id,
+      canLog: t.userId === me.id || t.assignees.some((a) => a.userId === me.id),
       currentPeriod: cur,
       currentLog: mine
         ? {
