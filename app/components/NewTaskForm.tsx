@@ -25,7 +25,7 @@ const MONTHS = [
 ];
 
 const RECURRENCES: { value: string; label: string }[] = [
-  { value: "OPEN", label: "No definite time / No due date (non-recurring)" },
+  { value: "OPEN", label: "Open task / User story (add effort logs until closed)" },
   { value: "ONE_TIME", label: "One-time (optional due date)" },
   { value: "DAILY", label: "Daily" },
   { value: "WEEKLY", label: "Weekly" },

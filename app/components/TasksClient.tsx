@@ -114,12 +114,13 @@ function fmtMinutes(m: number) {
 }
 
 function periodLabel(key: string) {
-  if (/^\d{4}-\d{2}$/.test(key)) {
-    const [y, m] = key.split("-");
+  const base = key.split("#")[0];
+  if (/^\d{4}-\d{2}$/.test(base)) {
+    const [y, m] = base.split("-");
     const d = new Date(Number(y), Number(m) - 1, 1);
     return d.toLocaleDateString("en-IN", { month: "long", year: "numeric" });
   }
-  const d = new Date(`${key}T00:00:00Z`);
+  const d = new Date(`${base}T00:00:00Z`);
   return d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" });
 }
 
@@ -390,8 +391,11 @@ export function TasksClient({
       ) : (
         <div className="space-y-3">
           {tasks.slice((page - 1) * pageSize, page * pageSize).map((t) => {
+            const isOpenTask = t.recurrence === "OPEN" || t.recurrence === "ONE_TIME";
             const status = t.currentLog?.status ?? "PENDING";
             const expanded = expandedId === t.id;
+            const openEffortLogs = isOpenTask ? t.logs.filter((l) => l.status === "COMPLETED") : [];
+            const openTotalMinutes = openEffortLogs.reduce((s, l) => s + l.minutes, 0);
             // Current-period logs from every participant (for the team view).
             const currentPeriodLogs = t.logs.filter((l) => l.periodKey === t.currentPeriod);
             return (
@@ -404,15 +408,29 @@ export function TasksClient({
                     <div className="flex flex-wrap items-center gap-2">
                       <p className="font-semibold">{t.title}</p>
                       <Badge variant="outline">{REC_LABELS[t.recurrence] ?? t.recurrence}</Badge>
-                      <Badge variant={STATUS_BADGE[status] ?? "outline"}>
-                        {STATUS_LABEL[status] ?? status}
-                      </Badge>
-                      {!t.active && <Badge variant="secondary">Paused</Badge>}
-                      {t.currentLog?.minutes ? (
-                        <span className="text-xs text-muted-foreground">
-                          you: {t.currentLog.minutes} min
-                        </span>
-                      ) : null}
+                      {isOpenTask ? (
+                        <>
+                          <Badge variant={t.active ? "default" : "secondary"}>
+                            {t.active ? "Open" : "Closed"}
+                          </Badge>
+                          <span className="text-xs text-muted-foreground">
+                            Total effort: {fmtMinutes(openTotalMinutes)} · {openEffortLogs.length}{" "}
+                            {openEffortLogs.length === 1 ? "entry" : "entries"}
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <Badge variant={STATUS_BADGE[status] ?? "outline"}>
+                            {STATUS_LABEL[status] ?? status}
+                          </Badge>
+                          {!t.active && <Badge variant="secondary">Paused</Badge>}
+                          {t.currentLog?.minutes ? (
+                            <span className="text-xs text-muted-foreground">
+                              you: {t.currentLog.minutes} min
+                            </span>
+                          ) : null}
+                        </>
+                      )}
                       <a
                         href={apiPath(`/tasks/${t.id}`)}
                         className="text-xs font-medium text-primary hover:underline"
@@ -553,7 +571,34 @@ export function TasksClient({
                   </div>
 
                   <div className="flex w-full flex-wrap items-center gap-1.5 sm:w-auto sm:shrink-0 sm:justify-end">
-                    {t.active && t.canLog !== false && (
+                    {t.active && t.canLog !== false && isOpenTask && (
+                      <>
+                        <Button size="sm" onClick={() => openLog(t, false)} disabled={busyId === t.id}>
+                          <Clock className="mr-1 h-3 w-3" /> + Add effort
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => openLog(t, true)}
+                          disabled={busyId === t.id}
+                          title="Post a status comment for this day without logging hours"
+                        >
+                          Comment
+                        </Button>
+                        {t.isCreator && (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => toggleActive(t)}
+                            disabled={busyId === t.id}
+                            title="Close this user story / open task"
+                          >
+                            <CheckCircle2 className="mr-1 h-3 w-3" /> Close task
+                          </Button>
+                        )}
+                      </>
+                    )}
+                    {t.active && t.canLog !== false && !isOpenTask && (
                       <>
                         <Button size="sm" onClick={() => openLog(t, false)} disabled={busyId === t.id}>
                           <Clock className="mr-1 h-3 w-3" /> Log time
@@ -587,7 +632,7 @@ export function TasksClient({
                         </Button>
                       </>
                     )}
-                    {t.active && t.canLog !== false && (status === "COMPLETED" || status === "SKIPPED") && (
+                    {t.active && t.canLog !== false && !isOpenTask && (status === "COMPLETED" || status === "SKIPPED") && (
                       <Button
                         size="sm"
                         variant="ghost"
@@ -604,9 +649,9 @@ export function TasksClient({
                         variant="outline"
                         onClick={() => toggleActive(t)}
                         disabled={busyId === t.id}
-                        title="Resume this task"
+                        title={isOpenTask ? "Reopen this task" : "Resume this task"}
                       >
-                        Resume
+                        {isOpenTask ? "Reopen task" : "Resume"}
                       </Button>
                     )}
                     {canEditSchedule(t) && (
@@ -646,7 +691,14 @@ export function TasksClient({
       <Dialog open={logTarget !== null} onOpenChange={(o) => !o && setLogTarget(null)}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>{logCommentOnly ? "Add comment" : "Log time"} — {logTarget?.title}</DialogTitle>
+            <DialogTitle>
+              {logCommentOnly
+                ? "Add comment"
+                : logTarget && (logTarget.recurrence === "OPEN" || logTarget.recurrence === "ONE_TIME")
+                  ? "Add effort / work log"
+                  : "Log time"}{" "}
+              — {logTarget?.title}
+            </DialogTitle>
             <DialogDescription>
               {logCommentOnly
                 ? "Post a comment/status update for this day without logging any hours."
@@ -778,7 +830,11 @@ export function TasksClient({
               disabled={busyId === logTarget?.id}
             >
               {busyId === logTarget?.id ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : null}
-              {logCommentOnly ? "Save comment" : "Save & close day"}
+              {logCommentOnly
+                ? "Save comment"
+                : logTarget && (logTarget.recurrence === "OPEN" || logTarget.recurrence === "ONE_TIME")
+                  ? "Add effort"
+                  : "Save & close day"}
             </Button>
           </DialogFooter>
         </DialogContent>

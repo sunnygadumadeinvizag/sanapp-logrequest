@@ -146,7 +146,11 @@ export async function GET() {
 
   const serialized = tasks.map((t) => serialize(t, me.id));
   const dueCount = serialized.filter(
-    (t) => t.active && t.currentLog && (t.currentLog.status === "PENDING" || t.currentLog.status === "MISSED")
+    (t) =>
+      t.active &&
+      t.recurrence !== "OPEN" &&
+      t.currentLog &&
+      (t.currentLog.status === "PENDING" || t.currentLog.status === "MISSED")
   ).length;
 
   return NextResponse.json({ tasks: serialized, dueCount, meId: me.id });

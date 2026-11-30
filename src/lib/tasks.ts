@@ -822,10 +822,10 @@ export function scheduleDescription(task: TaskSchedule): string {
   ];
   const r = task.recurrence;
   if (r === "OPEN") {
-    if (!task.specificDate) return "No definite time / No due date";
+    if (!task.specificDate) return "Open task / User story (log effort until closed)";
     const dt =
       typeof task.specificDate === "string" ? new Date(task.specificDate) : task.specificDate;
-    return `Due by ${istDateKey(dt)}`;
+    return `Open task / User story · due ${istDateKey(dt)}`;
   }
   if (r === "DAILY") return "Every day";
   if (r === "WEEKLY") return `Every ${days[task.weekday ?? 0] ?? "Monday"}`;

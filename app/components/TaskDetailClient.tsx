@@ -121,12 +121,13 @@ function fmtMinutes(m: number) {
 }
 
 function periodLabel(key: string) {
-  if (/^\d{4}-\d{2}$/.test(key)) {
-    const [y, m] = key.split("-");
+  const base = key.split("#")[0];
+  if (/^\d{4}-\d{2}$/.test(base)) {
+    const [y, m] = base.split("-");
     const d = new Date(Number(y), Number(m) - 1, 1);
     return d.toLocaleDateString("en-IN", { month: "long", year: "numeric" });
   }
-  const d = new Date(`${key}T00:00:00Z`);
+  const d = new Date(`${base}T00:00:00Z`);
   return d.toLocaleDateString("en-IN", {
     day: "2-digit",
     month: "short",
@@ -189,7 +190,29 @@ export function TaskDetailClient({ initialTask, meId }: { initialTask: Task; meI
     loadMeta();
   }, [loadMeta]);
 
+  const isOpenTask = task.recurrence === "OPEN" || task.recurrence === "ONE_TIME";
   const hasPdfOnCurrent = (task.currentLog?.attachments?.length ?? 0) > 0;
+
+  async function toggleActive() {
+    setBusy(true);
+    try {
+      const res = await fetch(apiPath(`/api/tasks/${task.id}`), {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ active: !task.active }),
+      });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        flash(false, d.error ?? "Could not update task status.");
+        return;
+      }
+      setTask((prev) => ({ ...prev, active: !prev.active }));
+      flash(true, task.active ? "Task closed." : "Task reopened.");
+      router.refresh();
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function postLog(
     status: string,
@@ -417,7 +440,33 @@ export function TaskDetailClient({ initialTask, meId }: { initialTask: Task; meI
         </p>
 
         <div className="mt-3 flex flex-wrap gap-1.5">
-          {task.active && task.canLog !== false && (
+          {task.active && task.canLog !== false && isOpenTask && (
+            <>
+              <Button size="sm" onClick={() => { setLogDate(todayIST()); setLogFile(null); setLogCommentOnly(false); setLogOpen(true); }}>
+                <Clock className="mr-1 h-3 w-3" /> + Add effort
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => { setLogDate(todayIST()); setLogFile(null); setLogNote(""); setLogCommentOnly(true); setLogOpen(true); }}
+                title="Post a status comment for this day without logging hours"
+              >
+                Add comment
+              </Button>
+              {task.isCreator && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={busy}
+                  onClick={toggleActive}
+                  title="Close this user story / open task"
+                >
+                  <CheckCircle2 className="mr-1 h-3 w-3" /> Close task
+                </Button>
+              )}
+            </>
+          )}
+          {task.active && task.canLog !== false && !isOpenTask && (
             <>
               <Button size="sm" onClick={() => { setLogDate(todayIST()); setLogFile(null); setLogCommentOnly(false); setLogOpen(true); }}>
                 <Clock className="mr-1 h-3 w-3" /> Log / close day
@@ -452,6 +501,11 @@ export function TaskDetailClient({ initialTask, meId }: { initialTask: Task; meI
                 <SkipForward className="mr-1 h-3 w-3" /> Skip
               </Button>
             </>
+          )}
+          {!task.active && task.isCreator && (
+            <Button size="sm" variant="outline" disabled={busy} onClick={toggleActive}>
+              {isOpenTask ? "Reopen task" : "Resume task"}
+            </Button>
           )}
         </div>
       </div>
@@ -667,7 +721,14 @@ export function TaskDetailClient({ initialTask, meId }: { initialTask: Task; meI
       <Dialog open={logOpen} onOpenChange={(o) => !o && setLogOpen(false)}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Log time — {task.title}</DialogTitle>
+            <DialogTitle>
+              {logCommentOnly
+                ? "Add comment"
+                : isOpenTask
+                  ? "Add effort / work log"
+                  : "Log time"}{" "}
+              — {task.title}
+            </DialogTitle>
             <DialogDescription>
               Record hours worked and optional notes. PDF attachment is optional (max 1 MB). Sunday and past dates are allowed with a comment.
             </DialogDescription>
@@ -801,7 +862,7 @@ export function TaskDetailClient({ initialTask, meId }: { initialTask: Task; meI
               }}
             >
               {busy ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : null}
-              {logCommentOnly ? "Save comment" : "Save & close day"}
+              {logCommentOnly ? "Save comment" : isOpenTask ? "Add effort" : "Save & close day"}
             </Button>
           </DialogFooter>
         </DialogContent>

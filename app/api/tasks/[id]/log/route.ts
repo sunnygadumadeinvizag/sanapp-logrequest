@@ -106,9 +106,14 @@ export async function POST(request: NextRequest, ctx: RouteCtx) {
     targetDate = istDateFromString(istDateKey()) ?? new Date();
   }
 
+  const isOpenTask = task.recurrence === "OPEN" || task.recurrence === "ONE_TIME";
+
   let key: string;
   if (typeof body.periodKey === "string" && body.periodKey) {
     key = body.periodKey;
+  } else if (isOpenTask && !commentOnly) {
+    // User-story / open tasks allow multiple effort entries on the same day.
+    key = `${istDateKey(targetDate)}#${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
   } else if (task.recurrence === "OPEN") {
     key = istDateKey(targetDate);
   } else if (task.recurrence === "ONE_TIME") {

@@ -112,6 +112,7 @@ export default async function TasksPage() {
   const dueCount = withCurrent.filter(
     (t) =>
       t.active &&
+      t.recurrence !== "OPEN" &&
       t.currentLog &&
       (t.currentLog.status === "PENDING" || t.currentLog.status === "MISSED")
   ).length;
