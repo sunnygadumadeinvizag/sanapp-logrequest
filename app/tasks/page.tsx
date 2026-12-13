@@ -3,6 +3,8 @@ import { prisma } from "@/lib/prisma";
 import { AppShell } from "@app/components/AppShell";
 import { Breadcrumb, apiPath } from "sanapp-common-ui";
 import { TasksClient } from "@app/components/TasksClient";
+import { MyTasksCalendarClient } from "@app/components/MyTasksCalendarClient";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { syncTaskLogs, periodKeyFor, scheduleDescription, type TaskSchedule } from "@/lib/tasks";
 
 export const dynamic = "force-dynamic";
@@ -159,22 +161,35 @@ export default async function TasksPage() {
         </div>
       </div>
 
-      <div className="mb-4 grid gap-4 sm:grid-cols-3">
-        <div className="rounded-lg border bg-card p-4">
-          <p className="text-xs text-muted-foreground">Due now</p>
-          <p className="mt-1 text-2xl font-bold text-primary">{dueCount}</p>
-        </div>
-        <div className="rounded-lg border bg-card p-4">
-          <p className="text-xs text-muted-foreground">With missed periods</p>
-          <p className="mt-1 text-2xl font-bold text-destructive">{missedCount}</p>
-        </div>
-        <div className="rounded-lg border bg-card p-4">
-          <p className="text-xs text-muted-foreground">Total tasks</p>
-          <p className="mt-1 text-2xl font-bold">{withCurrent.length}</p>
-        </div>
-      </div>
+      <Tabs defaultValue="calendar" className="space-y-4">
+        <TabsList>
+          <TabsTrigger value="calendar">Calendar View</TabsTrigger>
+          <TabsTrigger value="list">Tasks List ({withCurrent.length})</TabsTrigger>
+        </TabsList>
 
-      <TasksClient initialTasks={withCurrent} meId={me.id} users={users} />
+        <TabsContent value="calendar">
+          <MyTasksCalendarClient />
+        </TabsContent>
+
+        <TabsContent value="list" className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-3">
+            <div className="rounded-lg border bg-card p-4">
+              <p className="text-xs text-muted-foreground">Due now</p>
+              <p className="mt-1 text-2xl font-bold text-primary">{dueCount}</p>
+            </div>
+            <div className="rounded-lg border bg-card p-4">
+              <p className="text-xs text-muted-foreground">With missed periods</p>
+              <p className="mt-1 text-2xl font-bold text-destructive">{missedCount}</p>
+            </div>
+            <div className="rounded-lg border bg-card p-4">
+              <p className="text-xs text-muted-foreground">Total tasks</p>
+              <p className="mt-1 text-2xl font-bold">{withCurrent.length}</p>
+            </div>
+          </div>
+
+          <TasksClient initialTasks={withCurrent} meId={me.id} users={users} />
+        </TabsContent>
+      </Tabs>
     </AppShell>
   );
 }

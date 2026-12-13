@@ -243,9 +243,13 @@ model WorkLog {
   note      String?
   // Where the work happened and whether it was on campus. Set on manual
   // from/to logs and on timer stop.
-  location  String?
-  inCampus  Boolean  @default(true)
-  createdAt DateTime @default(now())
+  location          String?
+  inCampus          Boolean  @default(true)
+  onLeave           Boolean  @default(false)
+  beyondHoursOffice Boolean  @default(false)
+  beyondHoursHome   Boolean  @default(false)
+  onHoliday         Boolean  @default(false)
+  createdAt         DateTime @default(now())
 }
 
 // Additional people (co-workers) added to a request by the assignee or an
@@ -366,8 +370,14 @@ model RecurringTaskLog {
   status   TaskLogStatus   @default(PENDING)
   minutes  Int             @default(0)
   note     String? // comment describing the work done
-  logDate  DateTime? // the calendar day (IST midnight) the work applies to — set on completion
-  loggedAt DateTime?
+  logDate           DateTime? // the calendar day (IST midnight) the work applies to — set on completion
+  loggedAt          DateTime?
+  startMin          Int? // IST minutes from midnight 0..1440
+  endMin            Int? // IST minutes from midnight 0..1440
+  onLeave           Boolean         @default(false)
+  beyondHoursOffice Boolean         @default(false)
+  beyondHoursHome   Boolean         @default(false)
+  onHoliday         Boolean         @default(false)
   // When a TASK_REMINDER / TASK_MISSED notification was pushed for this period
   // (null = not yet) — so a period is only ever reminded once per user.
   remindedAt DateTime?

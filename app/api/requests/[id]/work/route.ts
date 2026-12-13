@@ -8,7 +8,18 @@ type RouteCtx = { params: Promise<{ id: string }> };
 
 const RUNNING_MAX_MS = 24 * 60 * 60 * 1000; // a work session cannot exceed 24h
 
-type WorkEntry = { from?: string; to?: string; location?: string; inCampus?: boolean; note?: string };
+type WorkEntry = {
+  from?: string;
+  to?: string;
+  location?: string;
+  inCampus?: boolean;
+  note?: string;
+  actualMinutes?: number;
+  onLeave?: boolean;
+  beyondHoursOffice?: boolean;
+  beyondHoursHome?: boolean;
+  onHoliday?: boolean;
+};
 
 function minutesBetween(from: Date, to: Date): number {
   return Math.max(1, Math.round((to.getTime() - from.getTime()) / 60000));
@@ -51,6 +62,10 @@ export async function POST(request: NextRequest, ctx: RouteCtx) {
 
   const location = typeof body.location === "string" ? body.location.trim() || null : null;
   const inCampus = typeof body.inCampus === "boolean" ? body.inCampus : true;
+  const onLeave = body.onLeave === true;
+  const beyondHoursOffice = body.beyondHoursOffice === true;
+  const beyondHoursHome = body.beyondHoursHome === true;
+  const onHoliday = body.onHoliday === true;
 
   if (action === "start") {
     const running = await prisma.workLog.findFirst({
@@ -106,6 +121,10 @@ export async function POST(request: NextRequest, ctx: RouteCtx) {
         note: note ?? running.note,
         location: location ?? running.location,
         inCampus: running.inCampus,
+        onLeave: onLeave || running.onLeave,
+        beyondHoursOffice: beyondHoursOffice || running.beyondHoursOffice,
+        beyondHoursHome: beyondHoursHome || running.beyondHoursHome,
+        onHoliday: onHoliday || running.onHoliday,
       },
     });
     await prisma.request.update({
@@ -141,6 +160,10 @@ export async function POST(request: NextRequest, ctx: RouteCtx) {
           note,
           location,
           inCampus,
+          onLeave,
+          beyondHoursOffice,
+          beyondHoursHome,
+          onHoliday,
         },
       });
       await prisma.request.update({
@@ -159,7 +182,18 @@ export async function POST(request: NextRequest, ctx: RouteCtx) {
       return NextResponse.json({ ok: true, running: false, minutes, count: 1 });
     }
 
-    const rows: { startedAt: Date; endedAt: Date; minutes: number; note: string | null; location: string | null; inCampus: boolean }[] = [];
+    const rows: {
+      startedAt: Date;
+      endedAt: Date;
+      minutes: number;
+      note: string | null;
+      location: string | null;
+      inCampus: boolean;
+      onLeave: boolean;
+      beyondHoursOffice: boolean;
+      beyondHoursHome: boolean;
+      onHoliday: boolean;
+    }[] = [];
     let total = 0;
     for (const e of entries) {
       const from = e.from ? new Date(e.from) : null;
@@ -170,7 +204,11 @@ export async function POST(request: NextRequest, ctx: RouteCtx) {
       if (to.getTime() <= from.getTime()) {
         return NextResponse.json({ error: "to_after_from" }, { status: 400 });
       }
-      const mins = minutesBetween(from, to);
+      const rangeMins = minutesBetween(from, to);
+      const mins =
+        typeof e.actualMinutes === "number" && Number.isFinite(e.actualMinutes) && e.actualMinutes > 0
+          ? Math.min(24 * 60, Math.round(e.actualMinutes))
+          : rangeMins;
       if (mins > 24 * 60) return NextResponse.json({ error: "range_too_long" }, { status: 400 });
       total += mins;
       rows.push({
@@ -180,6 +218,10 @@ export async function POST(request: NextRequest, ctx: RouteCtx) {
         note: String(e.note ?? "").trim() || note,
         location: typeof e.location === "string" && e.location.trim() ? e.location.trim() : null,
         inCampus: typeof e.inCampus === "boolean" ? e.inCampus : true,
+        onLeave: e.onLeave === true || onLeave,
+        beyondHoursOffice: e.beyondHoursOffice === true || beyondHoursOffice,
+        beyondHoursHome: e.beyondHoursHome === true || beyondHoursHome,
+        onHoliday: e.onHoliday === true || onHoliday,
       });
     }
     if (total <= 0) return NextResponse.json({ error: "bad_time_range" }, { status: 400 });

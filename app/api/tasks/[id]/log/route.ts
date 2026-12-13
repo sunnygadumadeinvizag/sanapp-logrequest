@@ -83,6 +83,18 @@ export async function POST(request: NextRequest, ctx: RouteCtx) {
     ? 0
     : Math.max(0, Math.min(Number(body.minutes ?? 0) || 0, 24 * 60));
   const note = typeof body.note === "string" ? body.note.trim() || null : null;
+  const parseOptMin = (v: unknown, max: number) => {
+    if (v === undefined || v === null || v === "") return null;
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.max(0, Math.min(max, Math.round(n))) : null;
+  };
+  const parseOptBool = (v: unknown) => v === true || v === "true" || v === "1";
+  const startMin = parseOptMin(body.startMin, 1425);
+  const endMin = parseOptMin(body.endMin, 1440);
+  const onLeave = parseOptBool(body.onLeave);
+  const beyondHoursOffice = parseOptBool(body.beyondHoursOffice);
+  const beyondHoursHome = parseOptBool(body.beyondHoursHome);
+  const onHoliday = parseOptBool(body.onHoliday);
 
   if (commentOnly && !note) {
     return NextResponse.json({ error: "note_required" }, { status: 400 });
@@ -201,6 +213,12 @@ export async function POST(request: NextRequest, ctx: RouteCtx) {
       note,
       logDate: finishing ? targetDate : null,
       loggedAt: finishing ? new Date() : null,
+      ...(startMin !== null ? { startMin } : {}),
+      ...(endMin !== null ? { endMin } : {}),
+      onLeave,
+      beyondHoursOffice,
+      beyondHoursHome,
+      onHoliday,
     },
     create: {
       taskId: task.id,
@@ -211,6 +229,12 @@ export async function POST(request: NextRequest, ctx: RouteCtx) {
       note,
       logDate: finishing ? targetDate : null,
       loggedAt: finishing ? new Date() : null,
+      startMin,
+      endMin,
+      onLeave,
+      beyondHoursOffice,
+      beyondHoursHome,
+      onHoliday,
     },
     include: {
       user: { select: { id: true, username: true, name: true } },
