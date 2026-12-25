@@ -26,7 +26,8 @@ export async function notify(
   kind: string,
   title: string,
   body: string,
-  requestId?: string
+  requestId?: string,
+  customHref?: string
 ) {
   const seen = new Set<string>();
   const ids = userIds.filter((id) => id && !seen.has(id) && seen.add(id));
@@ -42,7 +43,7 @@ export async function notify(
         username: u.username,
         title,
         body,
-        href: requestId ? `${process.env.APP_BASE_URL ?? ""}/requests/${requestId}` : null,
+        href: customHref ?? (requestId ? `${process.env.APP_BASE_URL ?? ""}/requests/${requestId}` : null),
       }));
     if (items.length === 0) return;
     await pushAppNotifications({

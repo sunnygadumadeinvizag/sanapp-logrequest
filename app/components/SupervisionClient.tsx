@@ -169,7 +169,7 @@ export function SupervisionClient({
   async function saveSelfSupervision(e: React.FormEvent) {
     e.preventDefault();
     if (selectedSupUsers.length === 0 && !selfRole) {
-      flash(false, "Select at least one supervisor or a designation.");
+      flash(false, "Select at least one viewer or a designation.");
       return;
     }
     setBusy(true);
@@ -185,10 +185,10 @@ export function SupervisionClient({
       });
       const d = await res.json();
       if (!res.ok) {
-        flash(false, d?.error ?? "Could not add supervisor");
+        flash(false, d?.error ?? "Could not add viewer");
         return;
       }
-      flash(true, "Supervisor access saved");
+      flash(true, "Viewer access saved");
       setSelectedSupUsers([]);
       setSelfRole("");
       setSelfNote("");
@@ -201,11 +201,11 @@ export function SupervisionClient({
   async function saveAdminSupervision(e: React.FormEvent) {
     e.preventDefault();
     if (!adminSubject) {
-      flash(false, "Select the user whose work will be supervised.");
+      flash(false, "Select the user whose work will be shared with viewers.");
       return;
     }
     if (adminSupUsers.length === 0 && !adminRole) {
-      flash(false, "Select at least one supervisor or a designation.");
+      flash(false, "Select at least one viewer or a designation.");
       return;
     }
     setBusy(true);
@@ -222,10 +222,10 @@ export function SupervisionClient({
       });
       const d = await res.json();
       if (!res.ok) {
-        flash(false, d?.error ?? "Could not save admin supervision");
+        flash(false, d?.error ?? "Could not save viewer access");
         return;
       }
-      flash(true, "Supervision assigned");
+      flash(true, "Viewer access assigned");
       setAdminSupUsers([]);
       setAdminRole("");
       setAdminNote("");
@@ -240,10 +240,10 @@ export function SupervisionClient({
     try {
       const res = await fetch(apiPath(`/api/supervision/${id}`), { method: "DELETE" });
       if (!res.ok) {
-        flash(false, "Could not remove supervision rule");
+        flash(false, "Could not remove viewer rule");
         return;
       }
-      flash(true, "Supervision rule removed");
+      flash(true, "Viewer rule removed");
       await loadRules();
       await loadWork();
     } finally {
@@ -290,9 +290,9 @@ export function SupervisionClient({
 
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
-          <TabsTrigger value="work">Supervised Work</TabsTrigger>
-          <TabsTrigger value="mine">My Supervisors</TabsTrigger>
-          {isAdmin && <TabsTrigger value="admin">Admin Supervision</TabsTrigger>}
+          <TabsTrigger value="work">Viewed Work</TabsTrigger>
+          <TabsTrigger value="mine">My Viewers</TabsTrigger>
+          {isAdmin && <TabsTrigger value="admin">Admin Viewer Rules</TabsTrigger>}
         </TabsList>
 
         {/* Tab 1: Supervised Work */}
@@ -314,7 +314,7 @@ export function SupervisionClient({
             </div>
             <div className="min-w-[220px] sm:w-64">
               <Label htmlFor="supPerson" className="mb-1.5 block text-xs font-medium text-muted-foreground">
-                Supervised user
+                User
               </Label>
               <SearchableSelect
                 id="supPerson"
@@ -328,7 +328,7 @@ export function SupervisionClient({
                   value: u.id,
                   label: `${u.name} (${u.username})`,
                 }))}
-                placeholder="All supervised users"
+                placeholder="All shared users"
                 searchPlaceholder="Search person..."
               />
             </div>
@@ -402,8 +402,8 @@ export function SupervisionClient({
                   {workRows.length === 0 && (
                     <tr>
                       <td colSpan={7} className="p-6 text-center text-muted-foreground">
-                        No supervised requests found. Ask a team member or App Admin to enable work
-                        supervision for you, or adjust your filters.
+                        No shared requests found. Ask a team member or App Admin to add you as a
+                        viewer, or adjust your filters.
                       </td>
                     </tr>
                   )}
@@ -425,9 +425,9 @@ export function SupervisionClient({
         <TabsContent value="mine" className="mt-4 space-y-4">
           <form onSubmit={saveSelfSupervision} className="space-y-4 rounded-lg border bg-card p-4">
             <div>
-              <h3 className="text-base font-semibold">Allow someone or a designation to supervise my work</h3>
+              <h3 className="text-base font-semibold">Allow someone or a designation to view my work</h3>
               <p className="text-xs text-muted-foreground">
-                Supervisors can track and monitor your requests, post comments, and receive App Notifications on activity.
+                Viewers can track and monitor your requests, post comments, and receive App &amp; Email notifications on activity.
               </p>
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
@@ -492,25 +492,25 @@ export function SupervisionClient({
                   id="selfNote"
                   value={selfNote}
                   onChange={(e) => setSelfNote(e.target.value)}
-                  placeholder="e.g. Supervising IT hardware tickets during leave / project oversight"
+                  placeholder="e.g. Viewing IT hardware tickets during leave / project oversight"
                 />
               </div>
             </div>
             <Button type="submit" disabled={busy}>
               {busy ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Plus className="mr-1.5 h-4 w-4" />}
-              Grant Supervision
+              Grant Viewer Access
             </Button>
           </form>
 
           <div className="overflow-hidden rounded-lg border bg-card">
             <div className="border-b px-4 py-3">
-              <h3 className="text-sm font-semibold">Active supervisors for your work ({mySupervisors.length})</h3>
+              <h3 className="text-sm font-semibold">Active viewers for your work ({mySupervisors.length})</h3>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b text-left text-xs uppercase text-muted-foreground">
-                    <th className="p-3">Supervisor / Designation</th>
+                    <th className="p-3">Viewer / Designation</th>
                     <th className="p-3">Added by</th>
                     <th className="p-3">Note</th>
                     <th className="p-3 text-right">Action</th>
@@ -552,7 +552,7 @@ export function SupervisionClient({
                   {mySupervisors.length === 0 && (
                     <tr>
                       <td colSpan={4} className="p-6 text-center text-muted-foreground">
-                        Nobody is currently supervising your work.
+                        Nobody is currently listed as a viewer for your work.
                       </td>
                     </tr>
                   )}
@@ -568,15 +568,15 @@ export function SupervisionClient({
             <form onSubmit={saveAdminSupervision} className="space-y-4 rounded-lg border bg-card p-4">
               <div>
                 <h3 className="flex items-center gap-1.5 text-base font-semibold">
-                  <Users className="h-4 w-4 text-primary" /> Assign supervision for a user
+                  <Users className="h-4 w-4 text-primary" /> Assign viewers for a user
                 </h3>
                 <p className="text-xs text-muted-foreground">
-                  Allow one or more supervisors (or a designation) to monitor, comment on, and get notifications for a user&apos;s work.
+                  Allow one or more viewers (or a designation) to monitor, comment on, and get notifications for a user&apos;s work.
                 </p>
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-2 sm:col-span-2">
-                  <Label htmlFor="adminSubject">User whose work will be supervised *</Label>
+                  <Label htmlFor="adminSubject">User whose work will be viewed *</Label>
                   <SearchableSelect
                     id="adminSubject"
                     value={adminSubject}
@@ -587,13 +587,13 @@ export function SupervisionClient({
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="adminSupUser">Add supervisor user(s)</Label>
+                  <Label htmlFor="adminSupUser">Add viewer user(s)</Label>
                   <SearchableSelect
                     id="adminSupUser"
                     value={adminPickSup}
                     onValueChange={addAdminSupUser}
                     options={userOptions.filter((o) => o.value !== adminSubject)}
-                    placeholder="Pick supervisor(s)..."
+                    placeholder="Pick viewer(s)..."
                     searchPlaceholder="Search by name or username..."
                   />
                   {adminSupUsers.length > 0 && (
@@ -621,7 +621,7 @@ export function SupervisionClient({
                   )}
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="adminSupRole">Or supervisor designation</Label>
+                  <Label htmlFor="adminSupRole">Or viewer designation</Label>
                   <Select
                     value={adminRole || "__NONE__"}
                     onValueChange={(v) => setAdminRole(v === "__NONE__" ? "" : v)}
@@ -645,19 +645,19 @@ export function SupervisionClient({
                     id="adminNote"
                     value={adminNote}
                     onChange={(e) => setAdminNote(e.target.value)}
-                    placeholder="Optional supervision note"
+                    placeholder="Optional viewer note"
                   />
                 </div>
               </div>
               <Button type="submit" disabled={busy}>
                 {busy ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Plus className="mr-1.5 h-4 w-4" />}
-                Assign Supervision
+                Assign Viewer Access
               </Button>
             </form>
 
             <div className="overflow-hidden rounded-lg border bg-card">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3">
-                <h3 className="text-sm font-semibold">All Active Supervision Rules ({filteredAdminRules.length})</h3>
+                <h3 className="text-sm font-semibold">All Active Viewer Rules ({filteredAdminRules.length})</h3>
                 <Input
                   value={adminRuleFilter}
                   onChange={(e) => {
@@ -672,8 +672,8 @@ export function SupervisionClient({
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b text-left text-xs uppercase text-muted-foreground">
-                      <th className="p-3">Supervised User</th>
-                      <th className="p-3">Supervisor / Designation</th>
+                      <th className="p-3">User</th>
+                      <th className="p-3">Viewer / Designation</th>
                       <th className="p-3">Configured by</th>
                       <th className="p-3">Note</th>
                       <th className="p-3 text-right">Action</th>
@@ -717,7 +717,7 @@ export function SupervisionClient({
                     {pagedAdminRules.length === 0 && (
                       <tr>
                         <td colSpan={5} className="p-6 text-center text-muted-foreground">
-                          No active supervision rules found.
+                          No active viewer rules found.
                         </td>
                       </tr>
                     )}

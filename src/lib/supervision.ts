@@ -109,7 +109,7 @@ export async function notifySupervisors(
     const blocked = new Set(excludeUserIds.filter(Boolean));
     const recipients = supIds.filter((id) => !blocked.has(id));
     if (recipients.length === 0) return;
-    await notify(recipients, "SUPERVISION", `[Supervised] ${title}`, body, requestId);
+    await notify(recipients, "SUPERVISION", `[Viewer] ${title}`, body, requestId);
   } catch (err) {
     console.error("notifySupervisors failed:", err);
   }

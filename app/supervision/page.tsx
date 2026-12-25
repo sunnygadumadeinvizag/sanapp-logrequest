@@ -31,14 +31,14 @@ export default async function SupervisionPage() {
         <Breadcrumb
           items={[
             { label: "Dashboard", href: "/" },
-            { label: "Work Supervision" },
+            { label: "Work Viewers" },
           ]}
         />
       </div>
-      <h1 className="iipe-page-title">Work Supervision</h1>
+      <h1 className="iipe-page-title">Work Viewers</h1>
       <p className="iipe-page-sub">
-        Track, monitor, and comment on work assigned to you for supervision, or delegate supervision
-        of your own work to specific colleagues or a designation.
+        Track, monitor, and comment on work shared with you as a viewer, or grant viewer access
+        for your own work to specific colleagues or a designation.
       </p>
       <div className="mt-4">
         <SupervisionClient

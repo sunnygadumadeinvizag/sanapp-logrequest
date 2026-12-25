@@ -116,7 +116,7 @@ export async function AppShell({
     active: active === "hours",
   });
   baseItems.push({
-    label: "Work Supervision",
+    label: "Work Viewers",
     href: "/supervision",
     active: active === "supervision",
   });

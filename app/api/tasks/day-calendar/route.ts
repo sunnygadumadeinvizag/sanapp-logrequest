@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { sessionUser, fmtRequestNumber } from "@/lib/requests";
+import { notifyEffortLogged, resolveEffortAudience } from "@/lib/effort-notify";
 import {
   ALLOWED_TASK_PDF,
   MAX_PDF_BYTES,
@@ -29,6 +30,27 @@ function asBool(val: unknown, fallback = false): boolean {
   return fallback;
 }
 
+function parseViewerIds(val: unknown, excludeUserId?: string): string[] {
+  let raw: string[] = [];
+  if (Array.isArray(val)) {
+    raw = val.map((v) => String(v).trim()).filter(Boolean);
+  } else if (typeof val === "string" && val.trim()) {
+    const trimmed = val.trim();
+    if (trimmed.startsWith("[")) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) raw = parsed.map((v) => String(v).trim()).filter(Boolean);
+      } catch {
+        raw = [];
+      }
+    } else {
+      raw = trimmed.split(",").map((s) => s.trim()).filter(Boolean);
+    }
+  }
+  const unique = [...new Set(raw)];
+  return excludeUserId ? unique.filter((id) => id !== excludeUserId) : unique;
+}
+
 function dayUtcBounds(dateKey: string): { dayStartUtc: Date; dayEndUtc: Date } | null {
   const dayStartUtc = istDateFromString(dateKey);
   if (!dayStartUtc) return null;
@@ -53,7 +75,7 @@ function slotMinutesForDay(
 /**
  * GET /api/tasks/day-calendar?date=YYYY-MM-DD
  * Returns all effort cards for the logged-in user on that single IST day
- * (both Request WorkLogs and Task logs) plus selectable Requests and Tasks.
+ * (both Request WorkLogs and Task logs), selectable Requests/Tasks, and users.
  */
 export async function GET(request: NextRequest) {
   const me = await sessionUser();
@@ -70,7 +92,7 @@ export async function GET(request: NextRequest) {
   }
   const { dayStartUtc, dayEndUtc } = bounds;
 
-  const [workLogs, taskLogs, assignedRequests, myTasks] = await Promise.all([
+  const [workLogs, taskLogs, assignedRequests, myTasks, users] = await Promise.all([
     prisma.workLog.findMany({
       where: {
         pocId: me.id,
@@ -91,6 +113,9 @@ export async function GET(request: NextRequest) {
             category: { select: { name: true } },
           },
         },
+        requestedByUser: { select: { id: true, username: true, name: true } },
+        viewers: { include: { user: { select: { id: true, username: true, name: true } } } },
+        _count: { select: { comments: true } },
       },
     }),
     prisma.recurringTaskLog.findMany({
@@ -116,6 +141,9 @@ export async function GET(request: NextRequest) {
       include: {
         task: { select: { id: true, title: true, recurrence: true } },
         attachments: { select: { id: true, name: true, size: true } },
+        requestedByUser: { select: { id: true, username: true, name: true } },
+        viewers: { include: { user: { select: { id: true, username: true, name: true } } } },
+        _count: { select: { comments: true } },
       },
     }),
     prisma.request.findMany({
@@ -149,6 +177,10 @@ export async function GET(request: NextRequest) {
         recurrence: true,
       },
     }),
+    prisma.appUser.findMany({
+      orderBy: { name: "asc" },
+      select: { id: true, username: true, name: true, primaryRole: true },
+    }),
   ]);
 
   const now = new Date();
@@ -178,6 +210,9 @@ export async function GET(request: NextRequest) {
         beyondHoursOffice: w.beyondHoursOffice,
         beyondHoursHome: w.beyondHoursHome,
         onHoliday: w.onHoliday,
+        requestedByUser: w.requestedByUser,
+        viewers: w.viewers.map((v) => v.user),
+        commentCount: w._count.comments,
         running: w.endedAt === null,
       };
     }),
@@ -197,6 +232,9 @@ export async function GET(request: NextRequest) {
       beyondHoursOffice: l.beyondHoursOffice,
       beyondHoursHome: l.beyondHoursHome,
       onHoliday: l.onHoliday,
+      requestedByUser: l.requestedByUser,
+      viewers: l.viewers.map((v) => v.user),
+      commentCount: l._count.comments,
       periodKey: l.periodKey,
       attachments: l.attachments,
       running: false,
@@ -238,6 +276,7 @@ export async function GET(request: NextRequest) {
       recurrence: t.recurrence,
       recurrenceLabel: recurrenceLabel(t.recurrence),
     })),
+    users,
   });
 }
 
@@ -291,12 +330,23 @@ export async function POST(request: NextRequest) {
   if (!actualMinutes) {
     return NextResponse.json({ error: "actual_minutes_required" }, { status: 400 });
   }
+  if (slotSpan !== null && actualMinutes > slotSpan) {
+    return NextResponse.json(
+      { error: "effort_exceeds_slot_duration" },
+      { status: 400 }
+    );
+  }
 
   const note = typeof body.note === "string" ? body.note.trim() || null : null;
   const onLeave = asBool(body.onLeave);
   const beyondHoursOffice = asBool(body.beyondHoursOffice);
   const beyondHoursHome = asBool(body.beyondHoursHome);
   const onHoliday = asBool(body.onHoliday);
+  const requestedByUserId =
+    typeof body.requestedByUserId === "string" && body.requestedByUserId.trim()
+      ? body.requestedByUserId.trim()
+      : null;
+  const viewerIds = parseViewerIds(body.viewerIds, me.id);
 
   if (source === "REQUEST") {
     if (startMin === null || endMin === null) {
@@ -330,6 +380,10 @@ export async function POST(request: NextRequest) {
         beyondHoursOffice,
         beyondHoursHome,
         onHoliday,
+        requestedByUserId,
+        ...(viewerIds.length > 0
+          ? { viewers: { createMany: { data: viewerIds.map((userId) => ({ userId })) } } }
+          : {}),
       },
     });
     await prisma.request.update({
@@ -345,6 +399,23 @@ export async function POST(request: NextRequest) {
         minutesWorked: actualMinutes,
       },
     });
+
+    void resolveEffortAudience("REQUEST", workLog.id)
+      .then(({ audienceIds }) =>
+        notifyEffortLogged({
+          source: "REQUEST",
+          id: workLog.id,
+          title: `${fmtRequestNumber(req.number)} — ${req.title}`,
+          date,
+          startMin,
+          endMin,
+          actualMinutes,
+          note,
+          worker: { id: me.id, name: me.name },
+          recipientUserIds: audienceIds,
+        })
+      )
+      .catch((e) => console.error("notifyEffortLogged (REQUEST) failed:", e));
 
     return NextResponse.json({ id: workLog.id, source: "REQUEST" }, { status: 201 });
   }
@@ -407,6 +478,7 @@ export async function POST(request: NextRequest) {
           beyondHoursOffice,
           beyondHoursHome,
           onHoliday,
+          requestedByUserId,
         },
       })
     : await prisma.recurringTaskLog.upsert({
@@ -423,6 +495,7 @@ export async function POST(request: NextRequest) {
           beyondHoursOffice,
           beyondHoursHome,
           onHoliday,
+          requestedByUserId,
         },
         create: {
           taskId: task.id,
@@ -439,8 +512,16 @@ export async function POST(request: NextRequest) {
           beyondHoursOffice,
           beyondHoursHome,
           onHoliday,
+          requestedByUserId,
         },
       });
+
+  if (viewerIds.length > 0) {
+    await prisma.effortViewer.deleteMany({ where: { taskLogId: log.id } });
+    await prisma.effortViewer.createMany({
+      data: viewerIds.map((userId) => ({ taskLogId: log.id, userId })),
+    });
+  }
 
   if (file) {
     const buf = Buffer.from(await file.arrayBuffer());
@@ -479,6 +560,23 @@ export async function POST(request: NextRequest) {
     status: "COMPLETED",
   });
 
+  void resolveEffortAudience("TASK", log.id)
+    .then(({ audienceIds }) =>
+      notifyEffortLogged({
+        source: "TASK",
+        id: log.id,
+        title: task.title,
+        date,
+        startMin,
+        endMin,
+        actualMinutes,
+        note,
+        worker: { id: me.id, name: me.name },
+        recipientUserIds: audienceIds,
+      })
+    )
+    .catch((e) => console.error("notifyEffortLogged (TASK) failed:", e));
+
   return NextResponse.json({ id: log.id, source: "TASK" }, { status: 201 });
 }
 
@@ -514,6 +612,13 @@ export async function PATCH(request: NextRequest) {
   const beyondHoursOffice = asBool(body.beyondHoursOffice);
   const beyondHoursHome = asBool(body.beyondHoursHome);
   const onHoliday = asBool(body.onHoliday);
+  const hasRequestedBy = Object.prototype.hasOwnProperty.call(body, "requestedByUserId");
+  const requestedByUserId =
+    typeof body.requestedByUserId === "string" && body.requestedByUserId.trim()
+      ? body.requestedByUserId.trim()
+      : null;
+  const hasViewers = Object.prototype.hasOwnProperty.call(body, "viewerIds");
+  const viewerIds = hasViewers ? parseViewerIds(body.viewerIds, me.id) : [];
 
   if (source === "REQUEST") {
     const existing = await prisma.workLog.findUnique({ where: { id } });
@@ -529,6 +634,12 @@ export async function PATCH(request: NextRequest) {
 
     const actualMinutes = clampInt(body.actualMinutes ?? existing.minutes, 1, 1440);
     if (!actualMinutes) return NextResponse.json({ error: "actual_minutes_required" }, { status: 400 });
+    if (startMin !== null && endMin !== null && actualMinutes > endMin - startMin) {
+      return NextResponse.json(
+        { error: "effort_exceeds_slot_duration" },
+        { status: 400 }
+      );
+    }
 
     const startedAt =
       startMin !== null
@@ -554,8 +665,18 @@ export async function PATCH(request: NextRequest) {
         beyondHoursOffice,
         beyondHoursHome,
         onHoliday,
+        ...(hasRequestedBy ? { requestedByUserId } : {}),
       },
     });
+
+    if (hasViewers) {
+      await prisma.effortViewer.deleteMany({ where: { workLogId: id } });
+      if (viewerIds.length > 0) {
+        await prisma.effortViewer.createMany({
+          data: viewerIds.map((userId) => ({ workLogId: id, userId })),
+        });
+      }
+    }
 
     const delta = actualMinutes - existing.minutes;
     if (delta !== 0) {
@@ -591,6 +712,12 @@ export async function PATCH(request: NextRequest) {
 
   const actualMinutes = clampInt(body.actualMinutes ?? existing.minutes, 1, 1440);
   if (!actualMinutes) return NextResponse.json({ error: "actual_minutes_required" }, { status: 400 });
+  if (startMin !== null && endMin !== null && actualMinutes > endMin - startMin) {
+    return NextResponse.json(
+      { error: "effort_exceeds_slot_duration" },
+      { status: 400 }
+    );
+  }
 
   let nextLogDate = existing.logDate;
   if (typeof body.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.date)) {
@@ -611,8 +738,18 @@ export async function PATCH(request: NextRequest) {
       beyondHoursOffice,
       beyondHoursHome,
       onHoliday,
+      ...(hasRequestedBy ? { requestedByUserId } : {}),
     },
   });
+
+  if (hasViewers) {
+    await prisma.effortViewer.deleteMany({ where: { taskLogId: id } });
+    if (viewerIds.length > 0) {
+      await prisma.effortViewer.createMany({
+        data: viewerIds.map((userId) => ({ taskLogId: id, userId })),
+      });
+    }
+  }
 
   await logTaskEvent({
     taskId: existing.taskId,
@@ -681,6 +818,8 @@ export async function DELETE(request: NextRequest) {
     await prisma.recurringTaskLog.delete({ where: { id } });
   } else {
     await prisma.taskLogAttachment.deleteMany({ where: { logId: id } });
+    await prisma.effortViewer.deleteMany({ where: { taskLogId: id } });
+    await prisma.effortComment.deleteMany({ where: { taskLogId: id } });
     await prisma.recurringTaskLog.update({
       where: { id },
       data: {
@@ -695,6 +834,7 @@ export async function DELETE(request: NextRequest) {
         beyondHoursOffice: false,
         beyondHoursHome: false,
         onHoliday: false,
+        requestedByUserId: null,
       },
     });
   }

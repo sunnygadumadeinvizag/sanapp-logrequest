@@ -77,6 +77,10 @@ model AppUser {
   supervisedBy      WorkSupervision[] @relation("SupervisionSubject")
   supervising       WorkSupervision[] @relation("SupervisionSupervisor")
   supervisionsAdded WorkSupervision[] @relation("SupervisionAssignedBy")
+  requestedWorkLogs WorkLog[]          @relation("WorkLogRequestedBy")
+  requestedTaskLogs RecurringTaskLog[] @relation("TaskLogRequestedBy")
+  effortViewings    EffortViewer[]
+  effortComments    EffortComment[]
 }
 
 model Category {
@@ -245,11 +249,15 @@ model WorkLog {
   // from/to logs and on timer stop.
   location          String?
   inCampus          Boolean  @default(true)
-  onLeave           Boolean  @default(false)
-  beyondHoursOffice Boolean  @default(false)
-  beyondHoursHome   Boolean  @default(false)
-  onHoliday         Boolean  @default(false)
-  createdAt         DateTime @default(now())
+  onLeave           Boolean         @default(false)
+  beyondHoursOffice Boolean         @default(false)
+  beyondHoursHome   Boolean         @default(false)
+  onHoliday         Boolean         @default(false)
+  requestedByUserId String?
+  requestedByUser   AppUser?        @relation("WorkLogRequestedBy", fields: [requestedByUserId], references: [id], onDelete: SetNull)
+  viewers           EffortViewer[]
+  comments          EffortComment[]
+  createdAt         DateTime        @default(now())
 }
 
 // Additional people (co-workers) added to a request by the assignee or an
@@ -374,10 +382,14 @@ model RecurringTaskLog {
   loggedAt          DateTime?
   startMin          Int? // IST minutes from midnight 0..1440
   endMin            Int? // IST minutes from midnight 0..1440
-  onLeave           Boolean         @default(false)
-  beyondHoursOffice Boolean         @default(false)
-  beyondHoursHome   Boolean         @default(false)
-  onHoliday         Boolean         @default(false)
+  onLeave           Boolean             @default(false)
+  beyondHoursOffice Boolean             @default(false)
+  beyondHoursHome   Boolean             @default(false)
+  onHoliday         Boolean             @default(false)
+  requestedByUserId String?
+  requestedByUser   AppUser?            @relation("TaskLogRequestedBy", fields: [requestedByUserId], references: [id], onDelete: SetNull)
+  viewers           EffortViewer[]
+  comments          EffortComment[]
   // When a TASK_REMINDER / TASK_MISSED notification was pushed for this period
   // (null = not yet) — so a period is only ever reminded once per user.
   remindedAt DateTime?
@@ -455,4 +467,34 @@ model WorkSupervision {
   @@index([subjectUserId, active])
   @@index([supervisorUserId, active])
   @@index([supervisorRole, active])
+}
+
+model EffortViewer {
+  id        String            @id @default(uuid())
+  taskLogId String?
+  taskLog   RecurringTaskLog? @relation(fields: [taskLogId], references: [id], onDelete: Cascade)
+  workLogId String?
+  workLog   WorkLog?          @relation(fields: [workLogId], references: [id], onDelete: Cascade)
+  userId    String
+  user      AppUser           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime          @default(now())
+
+  @@index([taskLogId])
+  @@index([workLogId])
+  @@index([userId])
+}
+
+model EffortComment {
+  id        String            @id @default(uuid())
+  taskLogId String?
+  taskLog   RecurringTaskLog? @relation(fields: [taskLogId], references: [id], onDelete: Cascade)
+  workLogId String?
+  workLog   WorkLog?          @relation(fields: [workLogId], references: [id], onDelete: Cascade)
+  userId    String
+  user      AppUser           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  body      String
+  createdAt DateTime          @default(now())
+
+  @@index([taskLogId, createdAt])
+  @@index([workLogId, createdAt])
 }

@@ -33,10 +33,13 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  CopyPlus,
+  Eye,
   Home,
   ListTodo,
   Loader2,
   MapPin,
+  MessageSquare,
   Palmtree,
   Paperclip,
   Pencil,
@@ -44,8 +47,13 @@ import {
   Sparkles,
   Sun,
   Ticket,
+  Timer,
   Trash2,
+  UserCheck,
+  X,
 } from "lucide-react";
+
+type SimpleUser = { id: string; username: string; name: string; primaryRole?: string | null };
 
 type EffortEntry = {
   id: string;
@@ -66,6 +74,9 @@ type EffortEntry = {
   beyondHoursOffice: boolean;
   beyondHoursHome: boolean;
   onHoliday: boolean;
+  requestedByUser?: SimpleUser | null;
+  viewers?: SimpleUser[];
+  commentCount?: number;
   periodKey?: string;
   attachments?: { id: string; name: string; size: number }[];
   running?: boolean;
@@ -98,9 +109,12 @@ type DayCalendarResp = {
   };
   requests: SelectableRequest[];
   tasks: SelectableTask[];
+  users: SimpleUser[];
 };
 
 const CELL_MIN = 15;
+const ADD_LANE_PX = 48; // Dedicated always-draggable lane on the right side of the time column
+
 const ZOOMS: { key: string; label: string; cellH: number; mark: number }[] = [
   { key: "15m", label: "15 min", cellH: 26, mark: 15 },
   { key: "30m", label: "30 min", cellH: 21, mark: 30 },
@@ -168,7 +182,7 @@ type PositionedEntry = EffortEntry & {
 };
 
 /**
- * Interval-graph column packing so overlapping efforts on the same day
+ * Interval-graph column packing so overlapping parallel efforts on the same day
  * render cleanly side-by-side without hiding each other.
  */
 function layoutTimedEntries(entries: EffortEntry[]): PositionedEntry[] {
@@ -225,7 +239,7 @@ function ConditionBadges({ entry, compact = false }: { entry: EffortEntry; compa
       key: "leave",
       label: "On Leave",
       short: "Leave",
-      cls: "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-200",
+      cls: "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200",
     });
   }
   if (entry.beyondHoursOffice) {
@@ -233,7 +247,7 @@ function ConditionBadges({ entry, compact = false }: { entry: EffortEntry; compa
       key: "office",
       label: "Beyond Hrs (Office)",
       short: "Beyond (Office)",
-      cls: "border-purple-300 bg-purple-50 text-purple-800 dark:border-purple-700 dark:bg-purple-950/50 dark:text-purple-200",
+      cls: "border-purple-200 bg-purple-50 text-purple-800 dark:border-purple-800 dark:bg-purple-950/50 dark:text-purple-200",
     });
   }
   if (entry.beyondHoursHome) {
@@ -241,7 +255,7 @@ function ConditionBadges({ entry, compact = false }: { entry: EffortEntry; compa
       key: "home",
       label: "Beyond Hrs (Home)",
       short: "Beyond (Home)",
-      cls: "border-indigo-300 bg-indigo-50 text-indigo-800 dark:border-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-200",
+      cls: "border-indigo-200 bg-indigo-50 text-indigo-800 dark:border-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-200",
     });
   }
   if (entry.onHoliday) {
@@ -249,7 +263,7 @@ function ConditionBadges({ entry, compact = false }: { entry: EffortEntry; compa
       key: "holiday",
       label: "On Holiday",
       short: "Holiday",
-      cls: "border-rose-300 bg-rose-50 text-rose-800 dark:border-rose-700 dark:bg-rose-950/50 dark:text-rose-200",
+      cls: "border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-200",
     });
   }
   if (items.length === 0) return null;
@@ -300,6 +314,9 @@ export function MyTasksCalendarClient() {
   const [beyondHoursOffice, setBeyondHoursOffice] = useState<boolean>(false);
   const [beyondHoursHome, setBeyondHoursHome] = useState<boolean>(false);
   const [onHoliday, setOnHoliday] = useState<boolean>(false);
+  const [requestedByUserId, setRequestedByUserId] = useState<string>("");
+  const [selectedViewerIds, setSelectedViewerIds] = useState<string[]>([]);
+  const [viewerPickerValue, setViewerPickerValue] = useState<string>("");
   const [file, setFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
   const [formErr, setFormErr] = useState<string | null>(null);
@@ -356,9 +373,10 @@ export function MyTasksCalendarClient() {
     const sc = scrollerRef.current;
     if (!sc) return;
     const firstTimed = data.entries.find((e) => e.startMin !== null);
-    const focusMin = firstTimed?.startMin !== null && firstTimed?.startMin !== undefined
-      ? Math.max(0, firstTimed.startMin - 60)
-      : 8 * 60 + 30;
+    const focusMin =
+      firstTimed?.startMin !== null && firstTimed?.startMin !== undefined
+        ? Math.max(0, firstTimed.startMin - 60)
+        : 8 * 60 + 30;
     sc.scrollTop = Math.max(0, (focusMin / 1440) * colHeight - 24);
     didInitialScrollRef.current = true;
   }, [data, colHeight]);
@@ -397,6 +415,9 @@ export function MyTasksCalendarClient() {
       setBeyondHoursOffice(false);
       setBeyondHoursHome(false);
       setOnHoliday(false);
+      setRequestedByUserId("");
+      setSelectedViewerIds([]);
+      setViewerPickerValue("");
       setFile(null);
       setFormErr(null);
       setQuickTaskOpen(false);
@@ -415,7 +436,7 @@ export function MyTasksCalendarClient() {
     const eMin = entry.endMin ?? Math.min(1440, sMin + Math.max(15, entry.actualMinutes || 30));
     setStartMin(sMin);
     setEndMin(eMin);
-    setActualFromMinutes(entry.actualMinutes || eMin - sMin);
+    setActualFromMinutes(Math.min(entry.actualMinutes || eMin - sMin, Math.max(15, eMin - sMin)));
     setNote(entry.note ?? "");
     setLocation(entry.location ?? "");
     setInCampus(entry.inCampus ?? true);
@@ -423,13 +444,16 @@ export function MyTasksCalendarClient() {
     setBeyondHoursOffice(entry.beyondHoursOffice);
     setBeyondHoursHome(entry.beyondHoursHome);
     setOnHoliday(entry.onHoliday);
+    setRequestedByUserId(entry.requestedByUser?.id ?? "");
+    setSelectedViewerIds((entry.viewers ?? []).map((v) => v.id));
+    setViewerPickerValue("");
     setFile(null);
     setFormErr(null);
     setQuickTaskOpen(false);
     setDialogOpen(true);
   };
 
-  // Drag-to-select on the single-day grid
+  // Drag-to-select on the single-day grid (and always-free right-hand parallel lane)
   const minFromClientY = useCallback(
     (clientY: number) => {
       const el = gridRef.current;
@@ -513,6 +537,28 @@ export function MyTasksCalendarClient() {
     }
   }
 
+  const slotSpan = Math.max(0, endMin - startMin);
+  const totalActual = (Number(actualHours) || 0) * 60 + (Number(actualMins) || 0);
+  const effortExceedsSlot = slotSpan > 0 && totalActual > slotSpan;
+
+  const handleStartMinChange = (nextStart: number) => {
+    setStartMin(nextStart);
+    const nextEnd = endMin <= nextStart ? Math.min(1440, nextStart + 15) : endMin;
+    if (nextEnd !== endMin) setEndMin(nextEnd);
+    const nextSpan = nextEnd - nextStart;
+    if (totalActual > nextSpan && nextSpan > 0) {
+      setActualFromMinutes(nextSpan);
+    }
+  };
+
+  const handleEndMinChange = (nextEnd: number) => {
+    setEndMin(nextEnd);
+    const nextSpan = nextEnd - startMin;
+    if (totalActual > nextSpan && nextSpan > 0) {
+      setActualFromMinutes(nextSpan);
+    }
+  };
+
   async function handleSave() {
     setFormErr(null);
     if (!editingEntry && !targetId) {
@@ -523,9 +569,14 @@ export function MyTasksCalendarClient() {
       setFormErr("End time must be after start time");
       return;
     }
-    const totalActual = (Number(actualHours) || 0) * 60 + (Number(actualMins) || 0);
     if (!Number.isFinite(totalActual) || totalActual <= 0 || totalActual > 1440) {
       setFormErr("Actual effort must be between 1 minute and 24 hours");
+      return;
+    }
+    if (totalActual > slotSpan) {
+      setFormErr(
+        `Actual effort (${fmtDuration(totalActual)}) cannot exceed the selected duration (${fmtDuration(slotSpan)})`
+      );
       return;
     }
 
@@ -550,6 +601,8 @@ export function MyTasksCalendarClient() {
             beyondHoursOffice,
             beyondHoursHome,
             onHoliday,
+            requestedByUserId: requestedByUserId || null,
+            viewerIds: selectedViewerIds,
           }),
         });
       } else if (source === "TASK" && file) {
@@ -565,6 +618,8 @@ export function MyTasksCalendarClient() {
         fd.set("beyondHoursOffice", String(beyondHoursOffice));
         fd.set("beyondHoursHome", String(beyondHoursHome));
         fd.set("onHoliday", String(onHoliday));
+        if (requestedByUserId) fd.set("requestedByUserId", requestedByUserId);
+        if (selectedViewerIds.length > 0) fd.set("viewerIds", JSON.stringify(selectedViewerIds));
         fd.set("file", file);
         res = await fetch(apiPath("/api/tasks/day-calendar"), { method: "POST", body: fd });
       } else {
@@ -585,6 +640,8 @@ export function MyTasksCalendarClient() {
             beyondHoursOffice,
             beyondHoursHome,
             onHoliday,
+            requestedByUserId: requestedByUserId || null,
+            viewerIds: selectedViewerIds,
           }),
         });
       }
@@ -592,11 +649,13 @@ export function MyTasksCalendarClient() {
       const d = await res.json().catch(() => ({}));
       if (!res.ok) {
         setFormErr(
-          d?.error === "file_too_large"
-            ? "PDF must be 1 MB or smaller"
-            : d?.error === "unsupported_type"
-              ? "Only PDF attachments are allowed"
-              : d?.error ?? "Could not save effort"
+          d?.error === "effort_exceeds_slot_duration"
+            ? "Actual effort cannot exceed the selected time window duration."
+            : d?.error === "file_too_large"
+              ? "PDF must be 1 MB or smaller"
+              : d?.error === "unsupported_type"
+                ? "Only PDF attachments are allowed"
+                : d?.error ?? "Could not save effort"
         );
         return;
       }
@@ -607,7 +666,7 @@ export function MyTasksCalendarClient() {
       } else {
         await load();
       }
-      flash(true, editingEntry ? "Effort updated" : "Effort logged");
+      flash(true, editingEntry ? "Effort updated" : "Effort logged & viewers notified");
     } finally {
       setSaving(false);
     }
@@ -662,6 +721,28 @@ export function MyTasksCalendarClient() {
     [data?.requests]
   );
 
+  const userOptions = useMemo(
+    () =>
+      (data?.users ?? []).map((u) => ({
+        value: u.id,
+        label: `${u.name} (${u.username})`,
+        description: u.primaryRole ?? undefined,
+        keywords: `${u.name} ${u.username}`,
+      })),
+    [data?.users]
+  );
+
+  const userById = useMemo(() => {
+    const map = new Map<string, SimpleUser>();
+    for (const u of data?.users ?? []) map.set(u.id, u);
+    return map;
+  }, [data?.users]);
+
+  const availableViewerOptions = useMemo(
+    () => userOptions.filter((o) => !selectedViewerIds.includes(o.value)),
+    [userOptions, selectedViewerIds]
+  );
+
   const isToday = date === todayIST();
   const currentMin = nowMinIST();
 
@@ -674,41 +755,44 @@ export function MyTasksCalendarClient() {
     };
   }, [entries]);
 
-  const slotSpan = Math.max(0, endMin - startMin);
-
   return (
     <div className="space-y-4">
       {/* Top Day Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card px-3.5 py-2.5 shadow-xs">
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => setDate((d) => shiftDate(d, -1))}
-            title="Previous day"
-          >
-            <ChevronLeft className="h-4 w-4" />
-          </Button>
-          <Button
-            type="button"
-            variant={isToday ? "default" : "outline"}
-            size="sm"
-            onClick={() => setDate(todayIST())}
-          >
-            Today
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => setDate((d) => shiftDate(d, 1))}
-            title="Next day"
-          >
-            <ChevronRight className="h-4 w-4" />
-          </Button>
+          <div className="flex items-center rounded-md border">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="h-8 w-8 rounded-r-none border-r"
+              onClick={() => setDate((d) => shiftDate(d, -1))}
+              title="Previous day"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </Button>
+            <Button
+              type="button"
+              variant={isToday ? "secondary" : "ghost"}
+              size="sm"
+              className="h-8 rounded-none border-r px-3 text-xs font-medium"
+              onClick={() => setDate(todayIST())}
+            >
+              Today
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="h-8 w-8 rounded-l-none"
+              onClick={() => setDate((d) => shiftDate(d, 1))}
+              title="Next day"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </Button>
+          </div>
           <DatePicker value={date} onChange={setDate} aria-label="Jump to date" />
-          <div className="ml-1 flex items-center gap-1.5 text-sm font-semibold">
+          <div className="ml-1 flex items-center gap-1.5 text-sm font-semibold tracking-tight">
             <CalendarDays className="h-4 w-4 text-primary" />
             <span>{fmtDayHeading(date)}</span>
           </div>
@@ -731,11 +815,7 @@ export function MyTasksCalendarClient() {
               </button>
             ))}
           </div>
-          <Button
-            type="button"
-            size="sm"
-            onClick={() => openCreateDialog(540, 600)}
-          >
+          <Button type="button" size="sm" className="h-8" onClick={() => openCreateDialog(540, 600)}>
             <Plus className="mr-1 h-4 w-4" /> Log Effort
           </Button>
         </div>
@@ -752,30 +832,38 @@ export function MyTasksCalendarClient() {
         </div>
       )}
 
-      {/* Day Summary Strip */}
+      {/* Compact Summary Strip */}
       <div className="grid gap-3 sm:grid-cols-4">
-        <div className="rounded-lg border bg-card p-3">
-          <p className="text-xs text-muted-foreground">Total Effort ({date})</p>
-          <p className="mt-0.5 text-xl font-bold text-primary">
+        <div className="rounded-lg border bg-card px-3.5 py-2.5">
+          <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+            Total Effort
+          </p>
+          <p className="mt-0.5 text-xl font-bold tracking-tight text-primary">
             {fmtDuration(data?.totals.totalMinutes ?? 0)}
           </p>
         </div>
-        <div className="rounded-lg border bg-card p-3">
-          <p className="text-xs text-muted-foreground">Task Effort</p>
-          <p className="mt-0.5 text-xl font-bold text-emerald-600 dark:text-emerald-400">
+        <div className="rounded-lg border border-l-4 border-l-emerald-500 bg-card px-3.5 py-2.5">
+          <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+            Task Effort
+          </p>
+          <p className="mt-0.5 text-xl font-bold tracking-tight">
             {fmtDuration(data?.totals.taskMinutes ?? 0)}
           </p>
         </div>
-        <div className="rounded-lg border bg-card p-3">
-          <p className="text-xs text-muted-foreground">Assigned Request Work</p>
-          <p className="mt-0.5 text-xl font-bold text-blue-600 dark:text-blue-400">
+        <div className="rounded-lg border border-l-4 border-l-blue-500 bg-card px-3.5 py-2.5">
+          <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+            Request Work
+          </p>
+          <p className="mt-0.5 text-xl font-bold tracking-tight">
             {fmtDuration(data?.totals.requestMinutes ?? 0)}
           </p>
         </div>
-        <div className="rounded-lg border bg-card p-3">
-          <p className="text-xs text-muted-foreground">Effort Cards & Flags</p>
-          <div className="mt-1 flex flex-wrap items-center gap-1.5">
-            <span className="text-lg font-bold">{data?.totals.count ?? 0}</span>
+        <div className="rounded-lg border bg-card px-3.5 py-2.5">
+          <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+            Entries &amp; Conditions
+          </p>
+          <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+            <span className="text-xl font-bold tracking-tight">{data?.totals.count ?? 0}</span>
             {dayFlags.onLeave && <Badge variant="outline">On Leave</Badge>}
             {dayFlags.onHoliday && <Badge variant="destructive">Holiday</Badge>}
             {dayFlags.beyondOffice && <Badge variant="secondary">Beyond (Office)</Badge>}
@@ -784,34 +872,38 @@ export function MyTasksCalendarClient() {
         </div>
       </div>
 
-      {/* Unscheduled / All-Day Efforts (e.g. logged from Tasks list without a time slot) */}
+      {/* Unscheduled / All-Day Efforts */}
       {unscheduled.length > 0 && (
         <div className="rounded-lg border bg-card p-3">
-          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            Unscheduled / All-Day Efforts on {date} (click Edit to place on timeline)
+          <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+            Unscheduled Efforts on {date} — assign a time window via Edit
           </p>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {unscheduled.map((entry) => (
               <div
                 key={`${entry.source}-${entry.id}`}
-                className="flex flex-col justify-between gap-2 rounded-md border border-emerald-200 bg-emerald-50/60 p-2.5 dark:border-emerald-900 dark:bg-emerald-950/30"
+                className="flex flex-col justify-between gap-2 rounded-md border border-l-4 border-l-emerald-500 bg-background p-2.5"
               >
                 <div>
                   <div className="flex items-start justify-between gap-2">
-                    <span className="text-xs font-semibold text-emerald-900 dark:text-emerald-100">
-                      {entry.title}
-                    </span>
-                    <Badge variant="default" className="shrink-0 text-[10px]">
-                      {fmtDuration(entry.actualMinutes)}
+                    <span className="text-xs font-semibold">{entry.title}</span>
+                    <Badge variant="secondary" className="shrink-0 text-[10px]">
+                      Effort: {fmtDuration(entry.actualMinutes)}
                     </Badge>
                   </div>
                   <p className="mt-0.5 text-[11px] text-muted-foreground">{entry.subtitle}</p>
-                  {entry.note && <p className="mt-1 line-clamp-2 text-xs">{entry.note}</p>}
+                  {entry.note && <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{entry.note}</p>}
                   <div className="mt-1.5">
                     <ConditionBadges entry={entry} compact />
                   </div>
                 </div>
                 <div className="flex items-center justify-end gap-1">
+                  <Link
+                    href={`/tasks/effort/${entry.id}?source=${entry.source}`}
+                    className="inline-flex h-7 items-center gap-1 rounded px-2 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+                  >
+                    <MessageSquare className="h-3 w-3" /> {entry.commentCount ?? 0}
+                  </Link>
                   <Button
                     type="button"
                     size="sm"
@@ -838,20 +930,26 @@ export function MyTasksCalendarClient() {
       )}
 
       {/* Main Split: Single-Day Drag Timeline + Right Effort Cards Panel */}
-      <div className="grid gap-4 lg:grid-cols-[1fr_360px]">
+      <div className="grid gap-4 lg:grid-cols-[1fr_380px]">
         {/* Left: Single-Day Vertical Time Grid */}
-        <div className="overflow-hidden rounded-lg border bg-card">
-          <div className="flex items-center justify-between border-b bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-            <span>
-              Drag vertically on any time slot to log effort (multiple &amp; overlapping efforts supported)
-            </span>
+        <div className="overflow-hidden rounded-lg border bg-card shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-3.5 py-2 text-xs text-muted-foreground">
+            <div className="flex flex-wrap items-center gap-3">
+              <span>Drag anywhere — or in the right-edge <strong>+ lane</strong> — to log parallel effort</span>
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2.5 w-2.5 rounded-sm bg-emerald-500" /> Task
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2.5 w-2.5 rounded-sm bg-blue-500" /> Request
+              </span>
+            </div>
             {loading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
           </div>
 
           <div
             ref={scrollerRef}
             className="relative overflow-y-auto select-none"
-            style={{ maxHeight: "65vh" }}
+            style={{ maxHeight: "66vh" }}
           >
             <div className="flex" style={{ height: colHeight }}>
               {/* Time Gutter */}
@@ -891,15 +989,27 @@ export function MyTasksCalendarClient() {
                       key={min}
                       className={`pointer-events-none absolute inset-x-0 border-t ${
                         isHour
-                          ? "border-border"
+                          ? "border-border/80"
                           : isHalf
-                            ? "border-border/50"
-                            : "border-border/20"
+                            ? "border-border/40"
+                            : "border-border/15"
                       }`}
                       style={{ top: i * zoom.cellH }}
                     />
                   );
                 })}
+
+                {/* Always-open Parallel Drag Lane on the Right Edge */}
+                <div
+                  className="pointer-events-none absolute inset-y-0 right-0 z-0 border-l border-dashed border-border/80 bg-muted/15"
+                  style={{ width: ADD_LANE_PX }}
+                  title="Drag here to add parallel effort"
+                >
+                  <div className="sticky top-2 flex flex-col items-center justify-center gap-0.5 pt-2 text-[9px] font-medium uppercase tracking-wider text-muted-foreground/80">
+                    <Plus className="h-3 w-3" />
+                    <span className="[writing-mode:vertical-rl]">Add</span>
+                  </div>
+                </div>
 
                 {/* Current Time Line (Today) */}
                 {isToday && (
@@ -916,8 +1026,10 @@ export function MyTasksCalendarClient() {
                 {/* Active Drag Selection */}
                 {dragRange && (
                   <div
-                    className="pointer-events-none absolute inset-x-1 z-30 rounded-md border-2 border-primary bg-primary/15 p-1.5"
+                    className="pointer-events-none absolute z-30 rounded-md border-2 border-primary bg-primary/10 p-1.5"
                     style={{
+                      left: 4,
+                      right: 4,
                       top: (dragRange.startMin / 1440) * colHeight,
                       height: Math.max(
                         zoom.cellH,
@@ -932,123 +1044,151 @@ export function MyTasksCalendarClient() {
                   </div>
                 )}
 
-                {/* Effort Cards on Timeline */}
-                {positioned.map((entry) => {
-                  const top = (entry.visStart / 1440) * colHeight;
-                  const height = Math.max(
-                    30,
-                    ((entry.visEnd - entry.visStart) / 1440) * colHeight
-                  );
-                  const widthPct = 100 / entry.cols;
-                  const leftPct = entry.col * widthPct;
-                  const isReq = entry.source === "REQUEST";
-                  const slotDiff = entry.visEnd - entry.visStart !== entry.actualMinutes;
+                {/* Cards Container (leaves ADD_LANE_PX always free for parallel drag) */}
+                <div
+                  className="pointer-events-none absolute inset-y-0 left-0"
+                  style={{ right: ADD_LANE_PX + 2 }}
+                >
+                  {positioned.map((entry) => {
+                    const top = (entry.visStart / 1440) * colHeight;
+                    const height = Math.max(
+                      36,
+                      ((entry.visEnd - entry.visStart) / 1440) * colHeight
+                    );
+                    const widthPct = 100 / entry.cols;
+                    const leftPct = entry.col * widthPct;
+                    const isReq = entry.source === "REQUEST";
+                    const span = entry.visEnd - entry.visStart;
 
-                  return (
-                    <div
-                      key={`${entry.source}-${entry.id}`}
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        openEditDialog(entry);
-                      }}
-                      className={`group absolute z-10 cursor-pointer overflow-hidden rounded-md border p-1.5 shadow-xs transition-shadow hover:z-20 hover:shadow-md ${
-                        isReq
-                          ? "border-blue-300 bg-blue-50/95 text-blue-950 dark:border-blue-800 dark:bg-blue-950/85 dark:text-blue-50"
-                          : "border-emerald-300 bg-emerald-50/95 text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950/85 dark:text-emerald-50"
-                      }`}
-                      style={{
-                        top: top + 1,
-                        height: height - 2,
-                        left: `calc(${leftPct}% + 3px)`,
-                        width: `calc(${widthPct}% - 6px)`,
-                      }}
-                    >
-                      <div className="flex items-start justify-between gap-1">
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-1">
-                            <span
-                              className={`inline-flex items-center rounded px-1 py-0.2 text-[10px] font-semibold ${
-                                isReq
-                                  ? "bg-blue-600 text-white"
-                                  : "bg-emerald-600 text-white"
-                              }`}
+                    return (
+                      <div
+                        key={`${entry.source}-${entry.id}`}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openEditDialog(entry);
+                        }}
+                        className={`group pointer-events-auto absolute z-10 cursor-pointer overflow-hidden rounded-md border border-l-4 bg-card p-1.5 shadow-xs transition-all hover:z-20 hover:shadow-md ${
+                          isReq
+                            ? "border-border border-l-blue-500"
+                            : "border-border border-l-emerald-500"
+                        }`}
+                        style={{
+                          top: top + 1,
+                          height: height - 2,
+                          left: `calc(${leftPct}% + 3px)`,
+                          width: `calc(${widthPct}% - 5px)`,
+                        }}
+                      >
+                        <div className="flex items-start justify-between gap-1">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1">
+                              <span
+                                className={`shrink-0 rounded px-1 py-px text-[9px] font-semibold uppercase tracking-wide ${
+                                  isReq
+                                    ? "bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200"
+                                    : "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200"
+                                }`}
+                              >
+                                {isReq ? `REQ-${entry.requestNumber}` : "TASK"}
+                              </span>
+                              <span className="truncate text-xs font-semibold">{entry.title}</span>
+                            </div>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-muted-foreground">
+                              <span className="font-mono">
+                                {fmtMin(entry.visStart)}–{fmtMin(entry.visEnd)} ({fmtDuration(span)})
+                              </span>
+                              <span className="font-semibold text-foreground">
+                                Effort: {fmtDuration(entry.actualMinutes)}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+                            <button
+                              type="button"
+                              className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-primary"
+                              title="Add parallel effort in this exact slot"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openCreateDialog(entry.visStart, entry.visEnd);
+                              }}
                             >
-                              {isReq ? `REQ-${entry.requestNumber}` : "TASK"}
-                            </span>
-                            <span className="truncate text-xs font-semibold">{entry.title}</span>
-                          </div>
-                          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] opacity-85">
-                            <span className="font-mono">
-                              {fmtMin(entry.visStart)}–{fmtMin(entry.visEnd)}
-                            </span>
-                            <span className="rounded bg-background/80 px-1 font-semibold">
-                              Actual: {fmtDuration(entry.actualMinutes)}
-                              {slotDiff ? "*" : ""}
-                            </span>
+                              <CopyPlus className="h-3.5 w-3.5" />
+                            </button>
+                            <Link
+                              href={`/tasks/effort/${entry.id}?source=${entry.source}`}
+                              onClick={(e) => e.stopPropagation()}
+                              className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                              title="Open detail & comments"
+                            >
+                              <MessageSquare className="h-3.5 w-3.5" />
+                            </Link>
+                            <button
+                              type="button"
+                              className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                              title="Edit effort"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openEditDialog(entry);
+                              }}
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              className="rounded p-0.5 text-destructive hover:bg-muted"
+                              title="Delete effort"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setDeleteTarget(entry);
+                              }}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
                           </div>
                         </div>
-                        <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
-                          <button
-                            type="button"
-                            className="rounded p-0.5 hover:bg-background/60"
-                            title="Edit effort"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              openEditDialog(entry);
-                            }}
-                          >
-                            <Pencil className="h-3 w-3" />
-                          </button>
-                          <button
-                            type="button"
-                            className="rounded p-0.5 text-destructive hover:bg-background/60"
-                            title="Delete effort"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setDeleteTarget(entry);
-                            }}
-                          >
-                            <Trash2 className="h-3 w-3" />
-                          </button>
-                        </div>
+
+                        {height >= 64 && (
+                          <div className="mt-1 space-y-1">
+                            <ConditionBadges entry={entry} compact />
+                            {entry.note && (
+                              <p className="line-clamp-2 text-[10px] text-muted-foreground">
+                                {entry.note}
+                              </p>
+                            )}
+                          </div>
+                        )}
                       </div>
-                      {height >= 54 && (
-                        <div className="mt-1 space-y-1">
-                          <ConditionBadges entry={entry} compact />
-                          {entry.note && (
-                            <p className="line-clamp-2 text-[10px] opacity-80">{entry.note}</p>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
+                    );
+                  })}
+                </div>
               </div>
             </div>
           </div>
         </div>
 
         {/* Right: Chronological Day Effort Cards */}
-        <div className="flex flex-col rounded-lg border bg-card">
-          <div className="flex items-center justify-between border-b px-3 py-2.5">
+        <div className="flex flex-col rounded-lg border bg-card shadow-xs">
+          <div className="flex items-center justify-between border-b px-3.5 py-2.5">
             <div>
               <h2 className="text-sm font-semibold">Effort Cards ({entries.length})</h2>
               <p className="text-[11px] text-muted-foreground">
-                Requests &amp; tasks logged on {date}
+                Tasks &amp; requests synced for {date}
               </p>
             </div>
             <Button
               type="button"
               size="sm"
               variant="outline"
+              className="h-8"
               onClick={() => openCreateDialog(540, 600)}
             >
               <Plus className="mr-1 h-3.5 w-3.5" /> Add
             </Button>
           </div>
 
-          <div className="flex-1 space-y-2.5 overflow-y-auto p-3" style={{ maxHeight: "65vh" }}>
+          <div className="flex-1 space-y-2.5 overflow-y-auto p-3" style={{ maxHeight: "66vh" }}>
             {entries.length === 0 ? (
               <div className="rounded-md border border-dashed p-6 text-center text-xs text-muted-foreground">
                 No effort logged on {date} yet. Drag on the timeline or click{" "}
@@ -1057,32 +1197,30 @@ export function MyTasksCalendarClient() {
             ) : (
               entries.map((entry) => {
                 const isReq = entry.source === "REQUEST";
+                const hasSlot = entry.startMin !== null && entry.endMin !== null;
+                const span = hasSlot ? Math.max(0, entry.endMin! - entry.startMin!) : null;
+
                 return (
                   <div
                     key={`card-${entry.source}-${entry.id}`}
-                    className={`rounded-lg border p-3 transition-colors ${
-                      isReq
-                        ? "border-blue-200 bg-blue-50/40 dark:border-blue-900 dark:bg-blue-950/20"
-                        : "border-emerald-200 bg-emerald-50/40 dark:border-emerald-900 dark:bg-emerald-950/20"
+                    className={`rounded-lg border border-l-4 bg-background p-3 transition-shadow hover:shadow-xs ${
+                      isReq ? "border-l-blue-500" : "border-l-emerald-500"
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <Badge variant={isReq ? "secondary" : "default"} className="text-[10px]">
+                          <Badge variant={isReq ? "secondary" : "outline"} className="text-[10px]">
                             {isReq ? (
                               <span className="inline-flex items-center gap-1">
-                                <Ticket className="h-3 w-3" /> REQ-{entry.requestNumber}
+                                <Ticket className="h-3 w-3 text-blue-600" /> REQ-{entry.requestNumber}
                               </span>
                             ) : (
                               <span className="inline-flex items-center gap-1">
-                                <ListTodo className="h-3 w-3" /> Task
+                                <ListTodo className="h-3 w-3 text-emerald-600" /> Task
                               </span>
                             )}
                           </Badge>
-                          <span className="text-xs font-semibold text-primary">
-                            {fmtDuration(entry.actualMinutes)}
-                          </span>
                           {entry.running && (
                             <Badge variant="destructive" className="text-[10px]">
                               Running
@@ -1091,13 +1229,25 @@ export function MyTasksCalendarClient() {
                         </div>
                         <Link
                           href={isReq ? `/requests/${entry.targetId}` : `/tasks/${entry.targetId}`}
-                          className="mt-1 block text-sm font-semibold hover:underline"
+                          className="mt-1 block text-sm font-semibold leading-snug hover:underline"
                         >
                           {entry.title}
                         </Link>
                         <p className="text-[11px] text-muted-foreground">{entry.subtitle}</p>
                       </div>
-                      <div className="flex shrink-0 items-center gap-1">
+                      <div className="flex shrink-0 items-center gap-0.5">
+                        {hasSlot && (
+                          <Button
+                            type="button"
+                            size="icon"
+                            variant="ghost"
+                            className="h-7 w-7"
+                            onClick={() => openCreateDialog(entry.startMin!, entry.endMin!)}
+                            title="Add parallel effort in same duration"
+                          >
+                            <CopyPlus className="h-3.5 w-3.5" />
+                          </Button>
+                        )}
                         <Button
                           type="button"
                           size="icon"
@@ -1121,13 +1271,52 @@ export function MyTasksCalendarClient() {
                       </div>
                     </div>
 
+                    {/* Clear Duration vs Actual Effort Row */}
+                    <div className="mt-2 grid grid-cols-2 gap-2 rounded-md border bg-muted/25 px-2.5 py-1.5 text-[11px]">
+                      <div>
+                        <span className="flex items-center gap-1 text-[10px] uppercase tracking-wide text-muted-foreground">
+                          <Clock className="h-3 w-3" /> Duration
+                        </span>
+                        <span className="font-mono font-medium">
+                          {hasSlot ? `${fmtMin(entry.startMin!)}–${fmtMin(entry.endMin!)}` : "—"}
+                        </span>
+                        {span !== null && (
+                          <span className="ml-1 text-muted-foreground">({fmtDuration(span)})</span>
+                        )}
+                      </div>
+                      <div>
+                        <span className="flex items-center gap-1 text-[10px] uppercase tracking-wide text-muted-foreground">
+                          <Timer className="h-3 w-3" /> Actual Effort
+                        </span>
+                        <span className="font-semibold text-primary">
+                          {fmtDuration(entry.actualMinutes)}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Requested By & Viewers */}
+                    {(entry.requestedByUser || (entry.viewers && entry.viewers.length > 0)) && (
+                      <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+                        {entry.requestedByUser && (
+                          <span className="inline-flex items-center gap-1">
+                            <UserCheck className="h-3 w-3" /> Req by:{" "}
+                            <strong className="font-medium text-foreground">
+                              {entry.requestedByUser.name}
+                            </strong>
+                          </span>
+                        )}
+                        {entry.viewers && entry.viewers.length > 0 && (
+                          <span className="inline-flex items-center gap-1">
+                            <Eye className="h-3 w-3" /> {entry.viewers.length} viewer
+                            {entry.viewers.length > 1 ? "s" : ""}
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Conditions & Location */}
                     <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-                      <span className="inline-flex items-center gap-1">
-                        <Clock className="h-3 w-3" />
-                        {entry.startMin !== null && entry.endMin !== null
-                          ? `${fmtMin(entry.startMin)} – ${fmtMin(entry.endMin)}`
-                          : "No time slot"}
-                      </span>
+                      <ConditionBadges entry={entry} />
                       {isReq && entry.location && (
                         <span className="inline-flex items-center gap-1">
                           <MapPin className="h-3 w-3" />
@@ -1142,15 +1331,35 @@ export function MyTasksCalendarClient() {
                       )}
                     </div>
 
-                    <div className="mt-2">
-                      <ConditionBadges entry={entry} />
-                    </div>
-
                     {entry.note && (
-                      <p className="mt-2 whitespace-pre-wrap rounded bg-background/70 p-2 text-xs">
+                      <p className="mt-2 whitespace-pre-wrap rounded bg-muted/35 p-2 text-xs text-foreground/90">
                         {entry.note}
                       </p>
                     )}
+
+                    <div className="mt-2 flex items-center justify-between border-t pt-2">
+                      <Link
+                        href={`/tasks/effort/${entry.id}?source=${entry.source}`}
+                        className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline"
+                      >
+                        <MessageSquare className="h-3.5 w-3.5" />
+                        Comments &amp; Details
+                        {(entry.commentCount ?? 0) > 0 && (
+                          <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">
+                            {entry.commentCount}
+                          </Badge>
+                        )}
+                      </Link>
+                      {hasSlot && (
+                        <button
+                          type="button"
+                          onClick={() => openCreateDialog(entry.startMin!, entry.endMin!)}
+                          className="text-[11px] font-medium text-muted-foreground hover:text-primary"
+                        >
+                          + Parallel
+                        </button>
+                      )}
+                    </div>
                   </div>
                 );
               })
@@ -1161,54 +1370,63 @@ export function MyTasksCalendarClient() {
 
       {/* Log / Edit Effort Dialog */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
           <DialogHeader>
-            <DialogTitle>{editingEntry ? "Edit Effort" : "Log Effort"}</DialogTitle>
+            <DialogTitle>{editingEntry ? "Edit Effort Entry" : "Log Effort"}</DialogTitle>
             <DialogDescription>
-              Record your time slot, actual effort duration, work notes, and day conditions.
+              Set the time window (duration) and actual effort spent. Effort cannot exceed the
+              selected duration.
             </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-4 py-1">
             {!editingEntry ? (
-              <>
-                <div className="grid grid-cols-2 gap-2">
-                  <Button
+              <div className="space-y-3">
+                <div className="grid grid-cols-2 gap-2 rounded-md border bg-muted/30 p-1">
+                  <button
                     type="button"
-                    variant={source === "TASK" ? "default" : "outline"}
+                    className={`inline-flex items-center justify-center gap-1.5 rounded py-1.5 text-xs font-medium transition-colors ${
+                      source === "TASK"
+                        ? "bg-background text-foreground shadow-xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
                     onClick={() => {
                       setSource("TASK");
                       setTargetId(data?.tasks[0]?.id ?? "");
                     }}
                   >
-                    <ListTodo className="mr-1.5 h-4 w-4" /> My Task
-                  </Button>
-                  <Button
+                    <ListTodo className="h-3.5 w-3.5 text-emerald-600" /> My Task
+                  </button>
+                  <button
                     type="button"
-                    variant={source === "REQUEST" ? "default" : "outline"}
+                    className={`inline-flex items-center justify-center gap-1.5 rounded py-1.5 text-xs font-medium transition-colors ${
+                      source === "REQUEST"
+                        ? "bg-background text-foreground shadow-xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
                     onClick={() => {
                       setSource("REQUEST");
                       setTargetId(data?.requests[0]?.id ?? "");
                     }}
                   >
-                    <Ticket className="mr-1.5 h-4 w-4" /> Assigned Request
-                  </Button>
+                    <Ticket className="h-3.5 w-3.5 text-blue-600" /> Assigned Request
+                  </button>
                 </div>
 
                 {source === "TASK" ? (
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between">
-                      <Label>Task</Label>
+                      <Label className="text-xs font-medium">Task</Label>
                       <button
                         type="button"
                         onClick={() => setQuickTaskOpen((v) => !v)}
                         className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
                       >
                         <Sparkles className="h-3 w-3" />
-                        {quickTaskOpen ? "Cancel quick task" : "+ Quick personal task"}
+                        {quickTaskOpen ? "Cancel" : "+ Quick personal task"}
                       </button>
                     </div>
-                    {quickTaskOpen ? (
+                    {quickTaskOpen && (
                       <div className="flex gap-2 rounded-md border bg-muted/30 p-2">
                         <Input
                           placeholder="e.g. PhD ERP Development"
@@ -1224,7 +1442,7 @@ export function MyTasksCalendarClient() {
                           {quickTaskBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Create"}
                         </Button>
                       </div>
-                    ) : null}
+                    )}
                     <SearchableSelect
                       options={taskOptions}
                       value={targetId}
@@ -1236,7 +1454,7 @@ export function MyTasksCalendarClient() {
                   </div>
                 ) : (
                   <div className="space-y-1.5">
-                    <Label>Assigned Log Request</Label>
+                    <Label className="text-xs font-medium">Assigned Log Request</Label>
                     <SearchableSelect
                       options={requestOptions}
                       value={targetId}
@@ -1247,160 +1465,250 @@ export function MyTasksCalendarClient() {
                     />
                   </div>
                 )}
-              </>
+              </div>
             ) : (
-              <div className="rounded-md border bg-muted/30 p-2.5 text-sm">
-                <div className="flex items-center gap-2">
-                  <Badge variant={editingEntry.source === "REQUEST" ? "secondary" : "default"}>
-                    {editingEntry.source === "REQUEST"
-                      ? `REQ-${editingEntry.requestNumber}`
-                      : "TASK"}
-                  </Badge>
-                  <span className="font-semibold">{editingEntry.title}</span>
+              <div
+                className={`rounded-md border border-l-4 bg-muted/20 p-2.5 text-sm ${
+                  editingEntry.source === "REQUEST" ? "border-l-blue-500" : "border-l-emerald-500"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Badge variant={editingEntry.source === "REQUEST" ? "secondary" : "outline"}>
+                      {editingEntry.source === "REQUEST"
+                        ? `REQ-${editingEntry.requestNumber}`
+                        : "TASK"}
+                    </Badge>
+                    <span className="font-semibold">{editingEntry.title}</span>
+                  </div>
+                  <Link
+                    href={`/tasks/effort/${editingEntry.id}?source=${editingEntry.source}`}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                  >
+                    <MessageSquare className="h-3.5 w-3.5" /> Comments ({editingEntry.commentCount ?? 0})
+                  </Link>
                 </div>
                 <p className="mt-0.5 text-xs text-muted-foreground">{editingEntry.subtitle}</p>
               </div>
             )}
 
-            {/* Date + Time Slot */}
-            <div className="grid gap-3 sm:grid-cols-3">
-              <div className="space-y-1">
-                <Label>Date</Label>
+            {/* Side-by-side Duration (Time Window) vs Actual Effort */}
+            <div className="grid gap-3 rounded-lg border bg-muted/15 p-3 sm:grid-cols-2">
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs font-semibold">Time Window (Duration)</Label>
+                  <Badge variant="outline" className="font-mono text-[10px]">
+                    {fmtDuration(slotSpan)}
+                  </Badge>
+                </div>
                 <DatePicker value={formDate} onChange={setFormDate} className="w-full" />
+                <div className="grid grid-cols-2 gap-2">
+                  <Select
+                    value={String(startMin)}
+                    onValueChange={(v) => handleStartMinChange(Number(v))}
+                  >
+                    <SelectTrigger className="h-9">
+                      <SelectValue placeholder="From" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {TIME_START_OPTIONS.map((o) => (
+                        <SelectItem key={o.value} value={o.value}>
+                          {o.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Select
+                    value={String(endMin)}
+                    onValueChange={(v) => handleEndMinChange(Number(v))}
+                  >
+                    <SelectTrigger className="h-9">
+                      <SelectValue placeholder="To" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {TIME_END_OPTIONS.filter((o) => Number(o.value) > startMin).map((o) => (
+                        <SelectItem key={o.value} value={o.value}>
+                          {o.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
               </div>
-              <div className="space-y-1">
-                <Label>From</Label>
-                <Select
-                  value={String(startMin)}
-                  onValueChange={(v) => {
-                    const nextStart = Number(v);
-                    setStartMin(nextStart);
-                    if (endMin <= nextStart) {
-                      const nextEnd = Math.min(1440, nextStart + 15);
-                      setEndMin(nextEnd);
-                    }
-                  }}
-                >
-                  <SelectTrigger className="h-9">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {TIME_START_OPTIONS.map((o) => (
-                      <SelectItem key={o.value} value={o.value}>
-                        {o.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1">
-                <Label>To</Label>
-                <Select
-                  value={String(endMin)}
-                  onValueChange={(v) => setEndMin(Number(v))}
-                >
-                  <SelectTrigger className="h-9">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {TIME_END_OPTIONS.filter((o) => Number(o.value) > startMin).map((o) => (
-                      <SelectItem key={o.value} value={o.value}>
-                        {o.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
 
-            {/* Actual Effort Duration */}
-            <div className="space-y-1.5 rounded-md border bg-muted/20 p-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <Label className="text-xs font-semibold">
-                  Actual Effort Duration (Slot span: {fmtDuration(slotSpan)})
-                </Label>
+              <div className="space-y-2 sm:border-l sm:pl-3">
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs font-semibold">Actual Effort</Label>
+                  <span
+                    className={`text-[11px] font-semibold ${
+                      effortExceedsSlot ? "text-destructive" : "text-primary"
+                    }`}
+                  >
+                    Max: {fmtDuration(slotSpan)}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <Label className="text-[10px] text-muted-foreground">Hours</Label>
+                    <Input
+                      type="number"
+                      min={0}
+                      max={24}
+                      value={actualHours}
+                      onChange={(e) => setActualHours(e.target.value)}
+                      className="h-9"
+                    />
+                  </div>
+                  <div>
+                    <Label className="text-[10px] text-muted-foreground">Minutes</Label>
+                    <Input
+                      type="number"
+                      min={0}
+                      max={59}
+                      value={actualMins}
+                      onChange={(e) => setActualMins(e.target.value)}
+                      className="h-9"
+                    />
+                  </div>
+                </div>
                 <div className="flex flex-wrap gap-1">
                   {[
                     { label: "15m", mins: 15 },
                     { label: "30m", mins: 30 },
                     { label: "1h", mins: 60 },
                     { label: "2h", mins: 120 },
-                    { label: "Match Slot", mins: Math.max(15, slotSpan) },
-                  ].map((p) => (
-                    <button
-                      key={p.label}
-                      type="button"
-                      onClick={() => setActualFromMinutes(p.mins)}
-                      className="rounded border bg-background px-1.5 py-0.5 text-[11px] hover:bg-muted"
-                    >
-                      {p.label}
-                    </button>
-                  ))}
+                    { label: "Match Window", mins: Math.max(15, slotSpan) },
+                  ].map((p) => {
+                    const disabled = p.mins > slotSpan;
+                    return (
+                      <button
+                        key={p.label}
+                        type="button"
+                        disabled={disabled}
+                        onClick={() => setActualFromMinutes(p.mins)}
+                        className="rounded border bg-background px-1.5 py-0.5 text-[10px] font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        {p.label}
+                      </button>
+                    );
+                  })}
                 </div>
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <Label className="text-[11px] text-muted-foreground">Hours</Label>
-                  <Input
-                    type="number"
-                    min={0}
-                    max={24}
-                    value={actualHours}
-                    onChange={(e) => setActualHours(e.target.value)}
-                  />
-                </div>
-                <div>
-                  <Label className="text-[11px] text-muted-foreground">Minutes</Label>
-                  <Input
-                    type="number"
-                    min={0}
-                    max={59}
-                    value={actualMins}
-                    onChange={(e) => setActualMins(e.target.value)}
-                  />
-                </div>
+                {effortExceedsSlot && (
+                  <p className="text-[11px] font-medium text-destructive">
+                    Actual effort cannot exceed the {fmtDuration(slotSpan)} duration window.
+                  </p>
+                )}
               </div>
             </div>
 
-            {/* 4 Work Condition Checkboxes */}
-            <div className="space-y-2 rounded-md border p-3">
-              <Label className="text-xs font-semibold">Work Conditions</Label>
-              <div className="grid gap-2 sm:grid-cols-2">
-                <label className="flex cursor-pointer items-center gap-2 text-xs">
-                  <Checkbox checked={onLeave} onCheckedChange={(v) => setOnLeave(v === true)} />
-                  <Palmtree className="h-3.5 w-3.5 text-amber-600" />
-                  <span>On Leave</span>
-                </label>
-                <label className="flex cursor-pointer items-center gap-2 text-xs">
-                  <Checkbox checked={onHoliday} onCheckedChange={(v) => setOnHoliday(v === true)} />
-                  <Sun className="h-3.5 w-3.5 text-rose-600" />
-                  <span>On Holiday</span>
-                </label>
-                <label className="flex cursor-pointer items-center gap-2 text-xs">
-                  <Checkbox
-                    checked={beyondHoursOffice}
-                    onCheckedChange={(v) => setBeyondHoursOffice(v === true)}
-                  />
-                  <Briefcase className="h-3.5 w-3.5 text-purple-600" />
-                  <span>Beyond Work Hours (In Office)</span>
-                </label>
-                <label className="flex cursor-pointer items-center gap-2 text-xs">
-                  <Checkbox
-                    checked={beyondHoursHome}
-                    onCheckedChange={(v) => setBeyondHoursHome(v === true)}
-                  />
-                  <Home className="h-3.5 w-3.5 text-indigo-600" />
-                  <span>Beyond Work Hours (From Home)</span>
-                </label>
+            {/* Requested By & Viewers */}
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1">
+                <Label className="flex items-center gap-1 text-xs font-medium">
+                  <UserCheck className="h-3.5 w-3.5 text-muted-foreground" /> Requested By (optional)
+                </Label>
+                <SearchableSelect
+                  options={userOptions}
+                  value={requestedByUserId}
+                  onValueChange={setRequestedByUserId}
+                  clearable
+                  placeholder="Select requester..."
+                  searchPlaceholder="Search users..."
+                  emptyText="No users found"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <Label className="flex items-center gap-1 text-xs font-medium">
+                  <Eye className="h-3.5 w-3.5 text-muted-foreground" /> Viewers (optional)
+                </Label>
+                <SearchableSelect
+                  options={availableViewerOptions}
+                  value={viewerPickerValue}
+                  onValueChange={(id) => {
+                    if (id && !selectedViewerIds.includes(id)) {
+                      setSelectedViewerIds((prev) => [...prev, id]);
+                    }
+                    setViewerPickerValue("");
+                  }}
+                  placeholder="Add viewer..."
+                  searchPlaceholder="Search users to add..."
+                  emptyText="No more users"
+                />
               </div>
             </div>
+            {selectedViewerIds.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 -mt-2">
+                {selectedViewerIds.map((uid) => {
+                  const u = userById.get(uid);
+                  return (
+                    <Badge key={uid} variant="secondary" className="gap-1 pr-1 text-[11px] font-normal">
+                      {u ? `${u.name} (${u.username})` : uid}
+                      <button
+                        type="button"
+                        onClick={() => setSelectedViewerIds((prev) => prev.filter((x) => x !== uid))}
+                        className="rounded-full p-0.5 hover:bg-muted-foreground/20"
+                        aria-label="Remove viewer"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </Badge>
+                  );
+                })}
+                <span className="text-[10px] text-muted-foreground">
+                  Viewers receive App &amp; Email notification with a direct link to view and comment.
+                </span>
+              </div>
+            )}
 
-            {/* Request-specific Location / Campus */}
-            {source === "REQUEST" && (
-              <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+            {/* Work Conditions */}
+            <div className="flex flex-wrap gap-x-4 gap-y-2 rounded-md border px-3 py-2.5">
+              <label className="flex cursor-pointer items-center gap-1.5 text-xs">
+                <Checkbox checked={onLeave} onCheckedChange={(v) => setOnLeave(v === true)} />
+                <Palmtree className="h-3.5 w-3.5 text-amber-600" />
+                <span>On Leave</span>
+              </label>
+              <label className="flex cursor-pointer items-center gap-1.5 text-xs">
+                <Checkbox checked={onHoliday} onCheckedChange={(v) => setOnHoliday(v === true)} />
+                <Sun className="h-3.5 w-3.5 text-rose-600" />
+                <span>On Holiday</span>
+              </label>
+              <label className="flex cursor-pointer items-center gap-1.5 text-xs">
+                <Checkbox
+                  checked={beyondHoursOffice}
+                  onCheckedChange={(v) => setBeyondHoursOffice(v === true)}
+                />
+                <Briefcase className="h-3.5 w-3.5 text-purple-600" />
+                <span>Beyond Hrs (Office)</span>
+              </label>
+              <label className="flex cursor-pointer items-center gap-1.5 text-xs">
+                <Checkbox
+                  checked={beyondHoursHome}
+                  onCheckedChange={(v) => setBeyondHoursHome(v === true)}
+                />
+                <Home className="h-3.5 w-3.5 text-indigo-600" />
+                <span>Beyond Hrs (Home)</span>
+              </label>
+            </div>
+
+            {/* Work Note */}
+            <div className="space-y-1">
+              <Label className="text-xs font-medium">Work Description / Note</Label>
+              <Textarea
+                rows={3}
+                placeholder="Briefly describe the work completed..."
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+              />
+            </div>
+
+            {/* Compact Optional Extras */}
+            {source === "REQUEST" ? (
+              <div className="grid gap-2.5 sm:grid-cols-[1fr_auto] sm:items-end">
                 <div className="space-y-1">
-                  <Label>Location (optional)</Label>
+                  <Label className="text-xs text-muted-foreground">Location (optional)</Label>
                   <Input
+                    className="h-9"
                     placeholder="e.g. Academic Block, Lab 2"
                     value={location}
                     onChange={(e) => setLocation(e.target.value)}
@@ -1411,30 +1719,18 @@ export function MyTasksCalendarClient() {
                   <span>In Campus</span>
                 </label>
               </div>
-            )}
-
-            {/* Work Note */}
-            <div className="space-y-1">
-              <Label>Work Description / Note</Label>
-              <Textarea
-                rows={3}
-                placeholder="What did you work on?"
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-              />
-            </div>
-
-            {/* Optional PDF for new Task effort */}
-            {!editingEntry && source === "TASK" && (
+            ) : !editingEntry ? (
               <div className="space-y-1">
-                <Label className="text-xs">Proof PDF (optional, max 1 MB)</Label>
+                <Label className="text-xs text-muted-foreground">
+                  Proof PDF (optional, max 1 MB)
+                </Label>
                 <Input
                   type="file"
                   accept="application/pdf"
                   onChange={(e) => setFile(e.target.files?.[0] ?? null)}
                 />
               </div>
-            )}
+            ) : null}
 
             {formErr && <p className="text-xs font-medium text-destructive">{formErr}</p>}
           </div>
@@ -1456,7 +1752,7 @@ export function MyTasksCalendarClient() {
               <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>
                 Cancel
               </Button>
-              <Button type="button" disabled={saving} onClick={handleSave}>
+              <Button type="button" disabled={saving || effortExceedsSlot} onClick={handleSave}>
                 {saving && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
                 {editingEntry ? "Save Changes" : "Log Effort"}
               </Button>
