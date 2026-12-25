@@ -211,7 +211,7 @@ export function AdminHoursClient({ meId }: { meId: string }) {
           onChange={(e) => setTiming(e.target.value)}
         >
           <option value="">All timings</option>
-          <option value="officeHours">During Office Hours (09:00–17:30)</option>
+          <option value="officeHours">During Office Hours (09:00–18:00)</option>
           <option value="beyondHours">Beyond Office Hours</option>
         </select>
       </div>

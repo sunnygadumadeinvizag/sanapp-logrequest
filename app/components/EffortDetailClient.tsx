@@ -11,10 +11,7 @@ import {
   DAY_TYPE_LABELS,
   LOCATION_LABELS,
   TIMING_LABELS,
-  type DayTypeKey,
   type EffortBreakdown,
-  type LocationKey,
-  type TimingKey,
 } from "@/lib/effort-breakdown";
 import {
   ArrowLeft,
@@ -264,21 +261,12 @@ export function EffortDetailClient({
             </span>
           )}
 
-          {effort.effortBreakdown && (
+          {effort.effortBreakdown && effort.effortBreakdown.segments && effort.effortBreakdown.segments.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5">
-              {(Object.entries(effort.effortBreakdown.dayType).filter(([, v]) => (v ?? 0) > 0) as [DayTypeKey, number][]).map(([k, v]) => (
-                <Badge key={`dt-${k}`} variant="outline" className="text-[11px] font-normal">
-                  {DAY_TYPE_LABELS[k]}: {fmtDuration(v)}
-                </Badge>
-              ))}
-              {(Object.entries(effort.effortBreakdown.location).filter(([, v]) => (v ?? 0) > 0) as [LocationKey, number][]).map(([k, v]) => (
-                <Badge key={`loc-${k}`} variant="secondary" className="text-[11px] font-normal">
-                  {LOCATION_LABELS[k]}: {fmtDuration(v)}
-                </Badge>
-              ))}
-              {(Object.entries(effort.effortBreakdown.timing).filter(([, v]) => (v ?? 0) > 0) as [TimingKey, number][]).map(([k, v]) => (
-                <Badge key={`tm-${k}`} variant="outline" className="border-primary/30 text-[11px] font-normal text-primary">
-                  {TIMING_LABELS[k]}: {fmtDuration(v)}
+              {effort.effortBreakdown.segments.map((s, idx) => (
+                <Badge key={`seg-${idx}`} variant="outline" className="text-[11px] font-normal">
+                  {DAY_TYPE_LABELS[s.dayType]} · {LOCATION_LABELS[s.location]} ·{" "}
+                  {TIMING_LABELS[s.timing]} — <strong className="ml-1">{fmtDuration(s.minutes)}</strong>
                 </Badge>
               ))}
             </div>

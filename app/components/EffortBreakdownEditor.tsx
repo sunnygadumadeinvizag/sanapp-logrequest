@@ -1,16 +1,19 @@
 "use client";
 
-import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
+import { Plus, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
+  DAY_TYPE_KEYS,
   DAY_TYPE_LABELS,
+  LOCATION_KEYS,
   LOCATION_LABELS,
+  TIMING_KEYS,
   TIMING_LABELS,
-  type DayTypeKey,
+  breakdownFromSegments,
   type EffortBreakdown,
-  type LocationKey,
-  type TimingKey,
+  type EffortSegment,
 } from "@/lib/effort-breakdown";
 
 function fmtMin(m: number): string {
@@ -22,110 +25,40 @@ function fmtMin(m: number): string {
   return `${r}m`;
 }
 
-function toggleOption<K extends string>(
-  current: Partial<Record<K, number>>,
-  key: K,
-  checked: boolean,
-  total: number
-): Partial<Record<K, number>> {
-  const next: Partial<Record<K, number>> = { ...current };
-  const activeKeys = (Object.keys(next) as K[]).filter((k) => (next[k] ?? 0) > 0 || k === key);
-
-  if (checked) {
-    const keys = [...new Set([...(Object.keys(next) as K[]).filter((k) => next[k] !== undefined), key])];
-    if (keys.length === 1) {
-      return { [key]: Math.max(1, total) } as Partial<Record<K, number>>;
-    }
-    const base = Math.floor(total / keys.length);
-    const rem = total - base * keys.length;
-    const out: Partial<Record<K, number>> = {};
-    keys.forEach((k, idx) => {
-      out[k] = Math.max(0, base + (idx === 0 ? rem : 0));
-    });
-    return out;
-  }
-
-  // Never allow unchecking the last remaining option in a level
-  const remaining = activeKeys.filter((k) => k !== key && next[k] !== undefined);
-  if (remaining.length === 0) return current;
-  delete next[key];
-  if (remaining.length === 1) {
-    return { [remaining[0]]: Math.max(1, total) } as Partial<Record<K, number>>;
-  }
-  const remSum = remaining.reduce((s, k) => s + (next[k] ?? 0), 0);
-  const diff = total - remSum;
-  if (diff !== 0) {
-    next[remaining[0]] = Math.max(0, (next[remaining[0]] ?? 0) + diff);
-  }
-  return next;
-}
-
-function LevelRow<K extends string>({
-  title,
-  hint,
-  options,
-  values,
-  total,
-  onChange,
+function PillGroup<K extends string>({
+  label,
+  keys,
+  labels,
+  value,
+  onSelect,
 }: {
-  title: string;
-  hint?: string;
-  options: { key: K; label: string }[];
-  values: Partial<Record<K, number>>;
-  total: number;
-  onChange: (next: Partial<Record<K, number>>) => void;
+  label: string;
+  keys: readonly K[];
+  labels: Record<K, string>;
+  value: K;
+  onSelect: (k: K) => void;
 }) {
-  const checkedKeys = options.map((o) => o.key).filter((k) => values[k] !== undefined);
-  const showSplits = checkedKeys.length > 1;
-  const sum = checkedKeys.reduce((s, k) => s + (Number(values[k]) || 0), 0);
-  const valid = sum === total;
-
   return (
-    <div className="space-y-1.5 border-t pt-2.5 first:border-t-0 first:pt-0">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <span className="text-xs font-semibold">{title}</span>
-          {hint && <span className="ml-1.5 text-[10px] text-muted-foreground">{hint}</span>}
-        </div>
-        {showSplits && (
-          <Badge
-            variant={valid ? "secondary" : "destructive"}
-            className="px-1.5 py-0 text-[10px] font-medium"
-          >
-            Split: {fmtMin(sum)} / {fmtMin(total)}
-          </Badge>
-        )}
-      </div>
-
-      <div className="flex flex-wrap gap-x-4 gap-y-2">
-        {options.map((opt) => {
-          const isChecked = values[opt.key] !== undefined;
+    <div className="space-y-1">
+      <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+        {label}
+      </p>
+      <div className="flex flex-wrap gap-1.5">
+        {keys.map((k) => {
+          const active = value === k;
           return (
-            <div key={opt.key} className="flex items-center gap-1.5">
-              <label className="flex cursor-pointer items-center gap-1.5 text-xs">
-                <Checkbox
-                  checked={isChecked}
-                  onCheckedChange={(v) => onChange(toggleOption(values, opt.key, v === true, total))}
-                />
-                <span>{opt.label}</span>
-              </label>
-              {showSplits && isChecked && (
-                <div className="flex items-center gap-1">
-                  <Input
-                    type="number"
-                    min={0}
-                    max={total}
-                    value={values[opt.key] ?? 0}
-                    onChange={(e) => {
-                      const num = Math.max(0, Math.min(total, Number(e.target.value) || 0));
-                      onChange({ ...values, [opt.key]: num });
-                    }}
-                    className="h-6 w-14 px-1.5 text-xs"
-                  />
-                  <span className="text-[10px] text-muted-foreground">m</span>
-                </div>
-              )}
-            </div>
+            <button
+              key={k}
+              type="button"
+              onClick={() => onSelect(k)}
+              className={`rounded-md border px-2 py-1 text-[11px] font-medium transition-colors ${
+                active
+                  ? "border-primary bg-primary text-primary-foreground shadow-xs"
+                  : "border-border bg-background text-foreground/80 hover:bg-muted"
+              }`}
+            >
+              {labels[k]}
+            </button>
           );
         })}
       </div>
@@ -143,53 +76,162 @@ export function EffortBreakdownEditor({
   onChange: (next: EffortBreakdown) => void;
 }) {
   const safeTotal = Math.max(0, Math.round(totalMinutes || 0));
+  const segments: EffortSegment[] =
+    value.segments && value.segments.length > 0
+      ? value.segments
+      : [{ dayType: "workingDay", location: "office", timing: "officeHours", minutes: safeTotal }];
+  const multi = segments.length > 1;
+  const sum = segments.reduce((acc, s) => acc + Math.max(0, Math.round(Number(s.minutes) || 0)), 0);
+  const valid = sum === safeTotal;
+
+  const updateSegment = (idx: number, patch: Partial<EffortSegment>) => {
+    const next = segments.map((s, i) => (i === idx ? { ...s, ...patch } : s));
+    onChange(breakdownFromSegments(next));
+  };
+
+  const addSplit = () => {
+    const last = segments[segments.length - 1];
+    const currentSum = segments.reduce((acc, s) => acc + Math.max(0, Number(s.minutes) || 0), 0);
+    const remaining = safeTotal - currentSum;
+
+    let nextSegs: EffortSegment[];
+    if (remaining > 0) {
+      nextSegs = [
+        ...segments,
+        {
+          dayType: last.dayType,
+          location: last.location === "office" ? "home" : "office",
+          timing: last.timing,
+          minutes: remaining,
+        },
+      ];
+    } else {
+      // Split the largest segment in half so total remains valid immediately
+      let maxIdx = 0;
+      for (let i = 1; i < segments.length; i++) {
+        if (segments[i].minutes > segments[maxIdx].minutes) maxIdx = i;
+      }
+      const target = segments[maxIdx];
+      const firstHalf = Math.max(1, Math.ceil(target.minutes / 2));
+      const secondHalf = Math.max(0, target.minutes - firstHalf);
+      nextSegs = segments.map((s, i) => (i === maxIdx ? { ...s, minutes: firstHalf } : s));
+      nextSegs.push({
+        dayType: target.dayType,
+        location: target.location === "office" ? "home" : "office",
+        timing: target.timing,
+        minutes: secondHalf,
+      });
+    }
+    onChange(breakdownFromSegments(nextSegs));
+  };
+
+  const removeSplit = (idx: number) => {
+    if (segments.length <= 1) return;
+    const removed = segments[idx];
+    const remaining = segments.filter((_, i) => i !== idx);
+    // Give the removed minutes to the first remaining segment so the total stays balanced
+    remaining[0] = {
+      ...remaining[0],
+      minutes: Math.max(0, (Number(remaining[0].minutes) || 0) + (Number(removed.minutes) || 0)),
+    };
+    onChange(breakdownFromSegments(remaining));
+  };
 
   return (
     <div className="space-y-2.5 rounded-lg border bg-muted/10 p-3">
-      <div className="flex items-center justify-between">
-        <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-          Work Classification (3 Levels)
-        </p>
-        <span className="text-[10px] text-muted-foreground">
-          Check multiple in a level to split minutes
-        </span>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+            Work Classification
+          </p>
+          {multi && (
+            <Badge
+              variant={valid ? "secondary" : "destructive"}
+              className="px-1.5 py-0 text-[10px] font-medium"
+            >
+              Total: {fmtMin(sum)} / {fmtMin(safeTotal)}
+            </Badge>
+          )}
+        </div>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="h-7 px-2 text-[11px]"
+          onClick={addSplit}
+          disabled={safeTotal < 2}
+        >
+          <Plus className="mr-1 h-3 w-3" /> Add Split
+        </Button>
       </div>
 
-      <LevelRow<DayTypeKey>
-        title="1. Day Type"
-        options={[
-          { key: "workingDay", label: DAY_TYPE_LABELS.workingDay },
-          { key: "onLeave", label: DAY_TYPE_LABELS.onLeave },
-          { key: "onHoliday", label: DAY_TYPE_LABELS.onHoliday },
-        ]}
-        values={value.dayType}
-        total={safeTotal}
-        onChange={(dayType) => onChange({ ...value, dayType })}
-      />
+      <div className="space-y-2">
+        {segments.map((seg, idx) => (
+          <div
+            key={idx}
+            className="space-y-2 rounded-md border bg-background p-2.5"
+          >
+            {multi && (
+              <div className="flex items-center justify-between gap-2 border-b pb-1.5">
+                <span className="text-[11px] font-semibold">Effort Split #{idx + 1}</span>
+                <div className="flex items-center gap-1.5">
+                  <Input
+                    type="number"
+                    min={1}
+                    max={safeTotal}
+                    value={seg.minutes}
+                    onChange={(e) =>
+                      updateSegment(idx, {
+                        minutes: Math.max(0, Math.min(safeTotal, Number(e.target.value) || 0)),
+                      })
+                    }
+                    className="h-7 w-16 px-2 text-xs"
+                  />
+                  <span className="text-[11px] text-muted-foreground">min</span>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    className="h-6 w-6 text-destructive hover:text-destructive"
+                    onClick={() => removeSplit(idx)}
+                    title="Remove split"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+              </div>
+            )}
 
-      <LevelRow<LocationKey>
-        title="2. Location"
-        options={[
-          { key: "office", label: LOCATION_LABELS.office },
-          { key: "home", label: LOCATION_LABELS.home },
-          { key: "away", label: LOCATION_LABELS.away },
-        ]}
-        values={value.location}
-        total={safeTotal}
-        onChange={(location) => onChange({ ...value, location })}
-      />
+            <PillGroup
+              label="1. Day Type"
+              keys={DAY_TYPE_KEYS}
+              labels={DAY_TYPE_LABELS}
+              value={seg.dayType}
+              onSelect={(dayType) => updateSegment(idx, { dayType })}
+            />
+            <PillGroup
+              label="2. Location"
+              keys={LOCATION_KEYS}
+              labels={LOCATION_LABELS}
+              value={seg.location}
+              onSelect={(location) => updateSegment(idx, { location })}
+            />
+            <PillGroup
+              label="3. Timing"
+              keys={TIMING_KEYS}
+              labels={TIMING_LABELS}
+              value={seg.timing}
+              onSelect={(timing) => updateSegment(idx, { timing })}
+            />
+          </div>
+        ))}
+      </div>
 
-      <LevelRow<TimingKey>
-        title="3. Timing"
-        hint="(auto-calculated from 09:00–17:30 IST)"
-        options={[
-          { key: "officeHours", label: TIMING_LABELS.officeHours },
-          { key: "beyondHours", label: TIMING_LABELS.beyondHours },
-        ]}
-        values={value.timing}
-        total={safeTotal}
-        onChange={(timing) => onChange({ ...value, timing })}
-      />
+      {!valid && multi && (
+        <p className="text-[11px] font-medium text-destructive">
+          Split minutes ({fmtMin(sum)}) must equal actual effort ({fmtMin(safeTotal)}).
+        </p>
+      )}
     </div>
   );
 }

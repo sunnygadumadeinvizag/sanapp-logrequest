@@ -246,7 +246,7 @@ export function HoursSummaryClient({
             onChange={(e) => setTiming(e.target.value)}
           >
             <option value="">All timings</option>
-            <option value="officeHours">During Office Hours (09:00–17:30)</option>
+            <option value="officeHours">During Office Hours (09:00–18:00)</option>
             <option value="beyondHours">Beyond Office Hours</option>
           </select>
         </div>
@@ -369,7 +369,7 @@ export function HoursSummaryClient({
               </div>
               <div className="text-xs sm:border-l sm:pl-3">
                 <p className="font-semibold uppercase tracking-wide text-muted-foreground text-[10px]">
-                  Timing (09:00–17:30 IST)
+                  Timing (09:00–18:00 IST)
                 </p>
                 <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
                   <span>Office Hrs: <strong>{fmtMin(data.breakdown.officeHours)}</strong></span>

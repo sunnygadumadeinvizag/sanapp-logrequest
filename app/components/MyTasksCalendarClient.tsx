@@ -30,7 +30,7 @@ import { DatePicker } from "./DatePicker";
 import { EffortBreakdownEditor } from "./EffortBreakdownEditor";
 import {
   breakdownBadges,
-  computeTimingSplit,
+  breakdownFromSegments,
   defaultEffortBreakdown,
   legacyFlagsFromBreakdown,
   normalizeEffortBreakdown,
@@ -548,41 +548,39 @@ export function MyTasksCalendarClient() {
   const effortExceedsSlot = slotSpan > 0 && totalActual > slotSpan;
   const breakdownError = validateEffortBreakdown(breakdown, totalActual);
 
-  const syncBreakdownTotal = (nextActual: number, sMin = startMin, eMin = endMin) => {
+  const syncBreakdownTotal = (nextActual: number, sMin = startMin, eMin = endMin, slotChanged = false) => {
     setBreakdown((prev) => {
       const safe = Math.max(0, Math.round(nextActual || 0));
-      const scaleMap = <K extends string>(m: Partial<Record<K, number>>): Partial<Record<K, number>> => {
-        const keys = (Object.keys(m) as K[]).filter((k) => m[k] !== undefined);
-        if (keys.length === 0) return m;
-        if (keys.length === 1) return { [keys[0]]: safe } as Partial<Record<K, number>>;
-        const oldSum = keys.reduce((acc, k) => acc + (m[k] ?? 0), 0);
-        if (oldSum <= 0) {
-          const base = Math.floor(safe / keys.length);
-          const rem = safe - base * keys.length;
-          const out: Partial<Record<K, number>> = {};
-          keys.forEach((k, idx) => {
-            out[k] = base + (idx === 0 ? rem : 0);
-          });
-          return out;
-        }
-        const out: Partial<Record<K, number>> = {};
-        let assigned = 0;
-        keys.forEach((k, idx) => {
-          if (idx === keys.length - 1) {
-            out[k] = Math.max(0, safe - assigned);
-          } else {
-            const val = Math.round(((m[k] ?? 0) / oldSum) * safe);
-            out[k] = val;
-            assigned += val;
+      const segs = prev.segments ?? [];
+      if (segs.length === 0) {
+        return defaultEffortBreakdown(sMin, eMin, safe);
+      }
+      // When the time slot changes and the user only has 1 segment, auto-update timing vs 09:00–18:00
+      if (slotChanged && segs.length === 1) {
+        return defaultEffortBreakdown(sMin, eMin, safe, segs[0].dayType, segs[0].location);
+      }
+      if (segs.length === 1) {
+        return breakdownFromSegments([{ ...segs[0], minutes: safe }]);
+      }
+      const oldSum = segs.reduce((acc, s) => acc + Math.max(0, s.minutes || 0), 0);
+      if (oldSum <= 0) {
+        const base = Math.floor(safe / segs.length);
+        const rem = safe - base * segs.length;
+        return breakdownFromSegments(
+          segs.map((s, idx) => ({ ...s, minutes: base + (idx === 0 ? rem : 0) }))
+        );
+      }
+      let assigned = 0;
+      return breakdownFromSegments(
+        segs.map((s, idx) => {
+          if (idx === segs.length - 1) {
+            return { ...s, minutes: Math.max(0, safe - assigned) };
           }
-        });
-        return out;
-      };
-      return {
-        dayType: scaleMap(prev.dayType),
-        location: scaleMap(prev.location),
-        timing: computeTimingSplit(sMin, eMin, safe),
-      };
+          const val = Math.round(((s.minutes || 0) / oldSum) * safe);
+          assigned += val;
+          return { ...s, minutes: val };
+        })
+      );
     });
   };
 
@@ -593,7 +591,7 @@ export function MyTasksCalendarClient() {
     const nextSpan = nextEnd - nextStart;
     const nextActual = totalActual > nextSpan && nextSpan > 0 ? nextSpan : totalActual;
     if (nextActual !== totalActual) setActualFromMinutes(nextActual);
-    syncBreakdownTotal(nextActual, nextStart, nextEnd);
+    syncBreakdownTotal(nextActual, nextStart, nextEnd, true);
   };
 
   const handleEndMinChange = (nextEnd: number) => {
@@ -601,7 +599,7 @@ export function MyTasksCalendarClient() {
     const nextSpan = nextEnd - startMin;
     const nextActual = totalActual > nextSpan && nextSpan > 0 ? nextSpan : totalActual;
     if (nextActual !== totalActual) setActualFromMinutes(nextActual);
-    syncBreakdownTotal(nextActual, startMin, nextEnd);
+    syncBreakdownTotal(nextActual, startMin, nextEnd, true);
   };
 
   async function handleSave() {

@@ -1,21 +1,33 @@
 /**
- * 3-level effort classification & split helper (IST wall-clock).
+ * Combined 3-level effort classification & split helper (IST wall-clock).
  *
- * Level 1 — Day Type:  workingDay | onLeave | onHoliday
- * Level 2 — Location:  office | home | away
- * Level 3 — Timing:    officeHours (09:00–17:30 IST) | beyondHours (outside 09:00–17:30 IST)
+ * Each split (`EffortSegment`) captures ONE complete combination of:
+ *   1. Day Type:  workingDay | onLeave | onHoliday
+ *   2. Location:  office | home | away
+ *   3. Timing:    officeHours (09:00–18:00 IST) | beyondHours (outside 09:00–18:00 IST)
+ *   + minutes
  *
- * Within each level, the selected options' minutes must sum to `actualMinutes`.
+ * The sum of all segments' `minutes` must equal `actualMinutes`.
+ * The aggregate maps (`dayType`, `location`, `timing`) are always derived from `segments`
+ * so filtering, summaries, and reports work seamlessly.
  */
 
 export const OFFICE_START_MIN = 9 * 60; // 09:00 IST = 540
-export const OFFICE_END_MIN = 17 * 60 + 30; // 17:30 IST = 1050
+export const OFFICE_END_MIN = 18 * 60; // 18:00 IST = 1080 (6:00 PM)
 
 export type DayTypeKey = "workingDay" | "onLeave" | "onHoliday";
 export type LocationKey = "office" | "home" | "away";
 export type TimingKey = "officeHours" | "beyondHours";
 
+export type EffortSegment = {
+  dayType: DayTypeKey;
+  location: LocationKey;
+  timing: TimingKey;
+  minutes: number;
+};
+
 export type EffortBreakdown = {
+  segments: EffortSegment[];
   dayType: Partial<Record<DayTypeKey, number>>;
   location: Partial<Record<LocationKey, number>>;
   timing: Partial<Record<TimingKey, number>>;
@@ -27,6 +39,10 @@ export type LegacyEffortFlags = {
   beyondHoursOffice?: boolean | null;
   beyondHoursHome?: boolean | null;
 };
+
+export const DAY_TYPE_KEYS: readonly DayTypeKey[] = ["workingDay", "onLeave", "onHoliday"];
+export const LOCATION_KEYS: readonly LocationKey[] = ["office", "home", "away"];
+export const TIMING_KEYS: readonly TimingKey[] = ["officeHours", "beyondHours"];
 
 export const DAY_TYPE_LABELS: Record<DayTypeKey, string> = {
   workingDay: "Working Day",
@@ -47,7 +63,7 @@ export const LOCATION_SHORT_LABELS: Record<LocationKey, string> = {
 };
 
 export const TIMING_LABELS: Record<TimingKey, string> = {
-  officeHours: "During Office Hours (09:00–17:30)",
+  officeHours: "During Office Hours (09:00–18:00)",
   beyondHours: "Beyond Office Hours",
 };
 
@@ -55,6 +71,31 @@ export const TIMING_SHORT_LABELS: Record<TimingKey, string> = {
   officeHours: "Office Hrs",
   beyondHours: "Beyond Hrs",
 };
+
+function fmtMinShort(m: number): string {
+  const h = Math.floor(m / 60);
+  const r = m % 60;
+  if (h && r) return `${h}h ${r}m`;
+  if (h) return `${h}h`;
+  return `${r}m`;
+}
+
+/** Build a complete `EffortBreakdown` with derived aggregate maps from `segments`. */
+export function breakdownFromSegments(segments: EffortSegment[]): EffortBreakdown {
+  const dayType: Partial<Record<DayTypeKey, number>> = {};
+  const location: Partial<Record<LocationKey, number>> = {};
+  const timing: Partial<Record<TimingKey, number>> = {};
+
+  for (const s of segments) {
+    const mins = Math.max(0, Math.round(Number(s.minutes) || 0));
+    if (mins <= 0) continue;
+    dayType[s.dayType] = (dayType[s.dayType] ?? 0) + mins;
+    location[s.location] = (location[s.location] ?? 0) + mins;
+    timing[s.timing] = (timing[s.timing] ?? 0) + mins;
+  }
+
+  return { segments, dayType, location, timing };
+}
 
 /** Compute office-hours vs beyond-hours split from a time slot, scaled to actualMinutes. */
 export function computeTimingSplit(
@@ -64,7 +105,13 @@ export function computeTimingSplit(
 ): Partial<Record<TimingKey, number>> {
   const actual = Math.max(0, Math.round(actualMinutes || 0));
   if (actual === 0) return { officeHours: 0 };
-  if (startMin === null || startMin === undefined || endMin === null || endMin === undefined || endMin <= startMin) {
+  if (
+    startMin === null ||
+    startMin === undefined ||
+    endMin === null ||
+    endMin === undefined ||
+    endMin <= startMin
+  ) {
     return { officeHours: actual };
   }
   const slotSpan = endMin - startMin;
@@ -76,6 +123,7 @@ export function computeTimingSplit(
   if (rawBeyond === 0) return { officeHours: actual };
   if (rawOffice === 0) return { beyondHours: actual };
 
+  if (actual <= 1) return { officeHours: actual };
   const scaledOffice = Math.max(1, Math.min(actual - 1, Math.round((rawOffice / slotSpan) * actual)));
   const scaledBeyond = actual - scaledOffice;
   return { officeHours: scaledOffice, beyondHours: scaledBeyond };
@@ -84,14 +132,39 @@ export function computeTimingSplit(
 export function defaultEffortBreakdown(
   startMin: number | null | undefined,
   endMin: number | null | undefined,
-  actualMinutes: number
+  actualMinutes: number,
+  dayType: DayTypeKey = "workingDay",
+  location: LocationKey = "office"
 ): EffortBreakdown {
   const actual = Math.max(0, Math.round(actualMinutes || 0));
-  return {
-    dayType: { workingDay: actual },
-    location: { office: actual },
-    timing: computeTimingSplit(startMin, endMin, actual),
-  };
+  const tm = computeTimingSplit(startMin, endMin, actual);
+  const segments: EffortSegment[] = [];
+  if ((tm.officeHours ?? 0) > 0) {
+    segments.push({ dayType, location, timing: "officeHours", minutes: tm.officeHours! });
+  }
+  if ((tm.beyondHours ?? 0) > 0) {
+    segments.push({ dayType, location, timing: "beyondHours", minutes: tm.beyondHours! });
+  }
+  if (segments.length === 0) {
+    segments.push({ dayType, location, timing: "officeHours", minutes: actual });
+  }
+  return breakdownFromSegments(segments);
+}
+
+function sanitizeSegment(raw: unknown): EffortSegment | null {
+  if (!raw || typeof raw !== "object") return null;
+  const obj = raw as Record<string, unknown>;
+  const dayType = DAY_TYPE_KEYS.includes(obj.dayType as DayTypeKey)
+    ? (obj.dayType as DayTypeKey)
+    : "workingDay";
+  const location = LOCATION_KEYS.includes(obj.location as LocationKey)
+    ? (obj.location as LocationKey)
+    : "office";
+  const timing = TIMING_KEYS.includes(obj.timing as TimingKey)
+    ? (obj.timing as TimingKey)
+    : "officeHours";
+  const minutes = Math.max(0, Math.round(Number(obj.minutes) || 0));
+  return { dayType, location, timing, minutes };
 }
 
 function cleanMap<K extends string>(
@@ -113,7 +186,8 @@ function cleanMap<K extends string>(
 }
 
 /**
- * Normalize a stored JSON breakdown or reconstruct cleanly from legacy booleans.
+ * Normalize a stored JSON breakdown (new `segments[]` or older map-only shape)
+ * or reconstruct cleanly from legacy boolean columns.
  */
 export function normalizeEffortBreakdown(
   raw: unknown,
@@ -125,69 +199,105 @@ export function normalizeEffortBreakdown(
   const actual = Math.max(0, Math.round(actualMinutes || 0));
   if (raw && typeof raw === "object") {
     const obj = raw as Record<string, unknown>;
-    const dayType = cleanMap<DayTypeKey>(obj.dayType, ["workingDay", "onLeave", "onHoliday"]);
-    const location = cleanMap<LocationKey>(obj.location, ["office", "home", "away"]);
-    const timing = cleanMap<TimingKey>(obj.timing, ["officeHours", "beyondHours"]);
-    if (
-      Object.keys(dayType).length > 0 &&
-      Object.keys(location).length > 0 &&
-      Object.keys(timing).length > 0
-    ) {
-      return { dayType, location, timing };
+
+    // Preferred new shape: segments[]
+    if (Array.isArray(obj.segments) && obj.segments.length > 0) {
+      const segs = obj.segments
+        .map(sanitizeSegment)
+        .filter((s): s is EffortSegment => s !== null);
+      if (segs.length > 0) {
+        return breakdownFromSegments(segs);
+      }
+    }
+
+    // Legacy map-only shape — convert into best-effort combined segments
+    const dtMap = cleanMap<DayTypeKey>(obj.dayType, DAY_TYPE_KEYS);
+    const locMap = cleanMap<LocationKey>(obj.location, LOCATION_KEYS);
+    const tmMap = cleanMap<TimingKey>(obj.timing, TIMING_KEYS);
+    const dtEntries = Object.entries(dtMap) as [DayTypeKey, number][];
+    const locEntries = Object.entries(locMap) as [LocationKey, number][];
+    const tmEntries = Object.entries(tmMap) as [TimingKey, number][];
+    if (dtEntries.length > 0 && locEntries.length > 0 && tmEntries.length > 0) {
+      const primaryDt = dtEntries.sort((a, b) => b[1] - a[1])[0][0];
+      const primaryLoc = locEntries.sort((a, b) => b[1] - a[1])[0][0];
+      const primaryTm = tmEntries.sort((a, b) => b[1] - a[1])[0][0];
+      if (dtEntries.length === 1 && locEntries.length === 1 && tmEntries.length >= 1) {
+        return breakdownFromSegments(
+          tmEntries.map(([tm, mins]) => ({
+            dayType: primaryDt,
+            location: primaryLoc,
+            timing: tm,
+            minutes: mins,
+          }))
+        );
+      }
+      if (dtEntries.length === 1 && tmEntries.length === 1 && locEntries.length >= 1) {
+        return breakdownFromSegments(
+          locEntries.map(([loc, mins]) => ({
+            dayType: primaryDt,
+            location: loc,
+            timing: primaryTm,
+            minutes: mins,
+          }))
+        );
+      }
+      if (locEntries.length === 1 && tmEntries.length === 1 && dtEntries.length >= 1) {
+        return breakdownFromSegments(
+          dtEntries.map(([dt, mins]) => ({
+            dayType: dt,
+            location: primaryLoc,
+            timing: primaryTm,
+            minutes: mins,
+          }))
+        );
+      }
+      return breakdownFromSegments([
+        { dayType: primaryDt, location: primaryLoc, timing: primaryTm, minutes: actual },
+      ]);
     }
   }
 
   // Fallback from legacy boolean columns
-  const dayType: Partial<Record<DayTypeKey, number>> = {};
-  if (legacy.onLeave) dayType.onLeave = actual;
-  else if (legacy.onHoliday) dayType.onHoliday = actual;
-  else dayType.workingDay = actual;
+  const dayType: DayTypeKey = legacy.onLeave
+    ? "onLeave"
+    : legacy.onHoliday
+      ? "onHoliday"
+      : "workingDay";
+  const location: LocationKey =
+    legacy.beyondHoursHome && !legacy.beyondHoursOffice ? "home" : "office";
 
-  const location: Partial<Record<LocationKey, number>> = {};
-  if (legacy.beyondHoursHome && !legacy.beyondHoursOffice) location.home = actual;
-  else location.office = actual;
-
-  const timing: Partial<Record<TimingKey, number>> =
-    legacy.beyondHoursOffice || legacy.beyondHoursHome
-      ? { beyondHours: actual }
-      : computeTimingSplit(startMin, endMin, actual);
-
-  return { dayType, location, timing };
-}
-
-function sumValues(map: Record<string, number | undefined>): { count: number; total: number } {
-  let count = 0;
-  let total = 0;
-  for (const v of Object.values(map)) {
-    if (typeof v === "number" && Number.isFinite(v) && v > 0) {
-      count += 1;
-      total += Math.round(v);
-    }
+  if (legacy.beyondHoursOffice || legacy.beyondHoursHome) {
+    return breakdownFromSegments([
+      { dayType, location, timing: "beyondHours", minutes: actual },
+    ]);
   }
-  return { count, total };
+  return defaultEffortBreakdown(startMin, endMin, actual, dayType, location);
 }
 
 /**
- * Validate that every level has at least one selection and sums to `actualMinutes`.
- * Returns null if valid, or a human-readable error message.
+ * Validate that there is at least one segment, each has > 0 minutes,
+ * and the sum equals `actualMinutes`.
  */
 export function validateEffortBreakdown(
   b: EffortBreakdown,
   actualMinutes: number
 ): string | null {
   const actual = Math.max(0, Math.round(actualMinutes || 0));
-  const dt = sumValues(b.dayType);
-  if (dt.count === 0) return "Select at least one Day Type (Working Day / On Leave / On Holiday).";
-  if (dt.total !== actual) return `Day Type minutes (${dt.total}m) must equal actual effort (${actual}m).`;
-
-  const loc = sumValues(b.location);
-  if (loc.count === 0) return "Select at least one Location (From Office / From Home / Away).";
-  if (loc.total !== actual) return `Location minutes (${loc.total}m) must equal actual effort (${actual}m).`;
-
-  const tm = sumValues(b.timing);
-  if (tm.count === 0) return "Select at least one Timing (During Office Hours / Beyond Office Hours).";
-  if (tm.total !== actual) return `Timing minutes (${tm.total}m) must equal actual effort (${actual}m).`;
-
+  if (!b.segments || b.segments.length === 0) {
+    return "Add at least one effort classification split.";
+  }
+  let total = 0;
+  for (let i = 0; i < b.segments.length; i++) {
+    const seg = b.segments[i];
+    const mins = Math.round(Number(seg.minutes) || 0);
+    if (mins <= 0) {
+      return `Split #${i + 1} must have at least 1 minute.`;
+    }
+    total += mins;
+  }
+  if (total !== actual) {
+    return `Split total (${fmtMinShort(total)}) must equal actual effort (${fmtMinShort(actual)}).`;
+  }
   return null;
 }
 
@@ -198,59 +308,43 @@ export function legacyFlagsFromBreakdown(b: EffortBreakdown): {
   beyondHoursOffice: boolean;
   beyondHoursHome: boolean;
 } {
-  const onLeave = (b.dayType.onLeave ?? 0) > 0;
-  const onHoliday = (b.dayType.onHoliday ?? 0) > 0;
-  const hasBeyond = (b.timing.beyondHours ?? 0) > 0;
-  const hasOffice = (b.location.office ?? 0) > 0;
-  const hasHome = (b.location.home ?? 0) > 0;
   return {
-    onLeave,
-    onHoliday,
-    beyondHoursOffice: hasBeyond && hasOffice,
-    beyondHoursHome: hasBeyond && hasHome,
+    onLeave: b.segments.some((s) => s.dayType === "onLeave" && s.minutes > 0),
+    onHoliday: b.segments.some((s) => s.dayType === "onHoliday" && s.minutes > 0),
+    beyondHoursOffice: b.segments.some(
+      (s) => s.timing === "beyondHours" && s.location === "office" && s.minutes > 0
+    ),
+    beyondHoursHome: b.segments.some(
+      (s) => s.timing === "beyondHours" && s.location === "home" && s.minutes > 0
+    ),
   };
 }
 
-/** Compact display tags for a breakdown (hides minutes when single full selection). */
+/** Format a single segment into a readable label. */
+export function formatSegmentLabel(s: EffortSegment, includeMinutes = true): string {
+  const parts: string[] = [];
+  if (s.dayType !== "workingDay") parts.push(DAY_TYPE_LABELS[s.dayType]);
+  parts.push(LOCATION_SHORT_LABELS[s.location]);
+  parts.push(TIMING_SHORT_LABELS[s.timing]);
+  const text = parts.join(" · ");
+  return includeMinutes ? `${text} (${fmtMinShort(s.minutes)})` : text;
+}
+
+/** Compact per-segment badges for timeline blocks and cards. */
 export function breakdownBadges(
   b: EffortBreakdown,
-  actualMinutes: number
+  _actualMinutes: number
 ): { label: string; group: "dayType" | "location" | "timing" }[] {
-  const out: { label: string; group: "dayType" | "location" | "timing" }[] = [];
-  const fmt = (m: number) => {
-    const h = Math.floor(m / 60);
-    const r = m % 60;
-    if (h && r) return `${h}h ${r}m`;
-    if (h) return `${h}h`;
-    return `${r}m`;
-  };
-
-  const dtKeys = (Object.entries(b.dayType).filter(([, v]) => (v ?? 0) > 0) as [DayTypeKey, number][]);
-  for (const [k, v] of dtKeys) {
-    if (k === "workingDay" && dtKeys.length === 1) continue; // default implied
-    out.push({
-      label: dtKeys.length > 1 || v !== actualMinutes ? `${DAY_TYPE_LABELS[k]} ${fmt(v)}` : DAY_TYPE_LABELS[k],
-      group: "dayType",
-    });
-  }
-
-  const locKeys = (Object.entries(b.location).filter(([, v]) => (v ?? 0) > 0) as [LocationKey, number][]);
-  for (const [k, v] of locKeys) {
-    out.push({
-      label: locKeys.length > 1 || v !== actualMinutes ? `${LOCATION_SHORT_LABELS[k]} ${fmt(v)}` : LOCATION_SHORT_LABELS[k],
-      group: "location",
-    });
-  }
-
-  const tmKeys = (Object.entries(b.timing).filter(([, v]) => (v ?? 0) > 0) as [TimingKey, number][]);
-  for (const [k, v] of tmKeys) {
-    out.push({
-      label: tmKeys.length > 1 || v !== actualMinutes ? `${TIMING_SHORT_LABELS[k]} ${fmt(v)}` : TIMING_SHORT_LABELS[k],
-      group: "timing",
-    });
-  }
-
-  return out;
+  const segs = b.segments ?? [];
+  const multi = segs.length > 1;
+  return segs.map((s) => {
+    const group: "dayType" | "location" | "timing" =
+      s.dayType !== "workingDay" ? "dayType" : s.timing === "beyondHours" ? "timing" : "location";
+    return {
+      label: formatSegmentLabel(s, multi),
+      group,
+    };
+  });
 }
 
 export type BreakdownTotals = {
@@ -288,7 +382,7 @@ export function addToBreakdownTotals(totals: BreakdownTotals, b: EffortBreakdown
   totals.beyondHours += b.timing.beyondHours ?? 0;
 }
 
-/** Check if an effort breakdown matches optional filters. */
+/** Check if an effort breakdown has any segment matching the optional filters. */
 export function matchesBreakdownFilters(
   b: EffortBreakdown,
   filters: {
@@ -297,14 +391,16 @@ export function matchesBreakdownFilters(
     timing?: string | null;
   }
 ): boolean {
-  if (filters.dayType && filters.dayType in DAY_TYPE_LABELS) {
-    if ((b.dayType[filters.dayType as DayTypeKey] ?? 0) <= 0) return false;
-  }
-  if (filters.location && filters.location in LOCATION_LABELS) {
-    if ((b.location[filters.location as LocationKey] ?? 0) <= 0) return false;
-  }
-  if (filters.timing && filters.timing in TIMING_LABELS) {
-    if ((b.timing[filters.timing as TimingKey] ?? 0) <= 0) return false;
-  }
-  return true;
+  const hasDayType = Boolean(filters.dayType && filters.dayType in DAY_TYPE_LABELS);
+  const hasLocation = Boolean(filters.location && filters.location in LOCATION_LABELS);
+  const hasTiming = Boolean(filters.timing && filters.timing in TIMING_LABELS);
+  if (!hasDayType && !hasLocation && !hasTiming) return true;
+
+  return (b.segments ?? []).some((s) => {
+    if (s.minutes <= 0) return false;
+    if (hasDayType && s.dayType !== filters.dayType) return false;
+    if (hasLocation && s.location !== filters.location) return false;
+    if (hasTiming && s.timing !== filters.timing) return false;
+    return true;
+  });
 }

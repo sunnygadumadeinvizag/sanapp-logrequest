@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import * as XLSX from "xlsx";
 import { sessionUser } from "@/lib/requests";
 import { loadPersonHours, loadTeamHours, type HoursFilters } from "@/lib/hours";
+import { formatSegmentLabel } from "@/lib/effort-breakdown";
 
 export const dynamic = "force-dynamic";
 
@@ -64,7 +65,7 @@ export async function GET(request: NextRequest) {
         "From Office (min)",
         "From Home (min)",
         "Away (min)",
-        "Office Hours 09:00–17:30 (min)",
+        "Office Hours 09:00–18:00 (min)",
         "Beyond Office Hours (min)",
         "Active Days",
       ],
@@ -130,7 +131,7 @@ export async function GET(request: NextRequest) {
     ["Location — From Office", data.breakdown.office],
     ["Location — From Home", data.breakdown.home],
     ["Location — Away from Office & Home", data.breakdown.away],
-    ["Timing — During Office Hours (09:00–17:30)", data.breakdown.officeHours],
+    ["Timing — During Office Hours (09:00–18:00)", data.breakdown.officeHours],
     ["Timing — Beyond Office Hours", data.breakdown.beyondHours],
   ];
 
@@ -150,10 +151,14 @@ export async function GET(request: NextRequest) {
       "Away (min)",
       "Office Hours (min)",
       "Beyond Hours (min)",
+      "Splits (Day · Location · Timing)",
       "Note",
     ],
     ...data.entries.map((e) => {
       const b = e.effortBreakdown;
+      const splitsText = b?.segments?.length
+        ? b.segments.map((s) => formatSegmentLabel(s, true)).join("; ")
+        : "";
       return [
         e.date,
         e.source === "REQUEST" ? `REQ-${e.number ?? ""}` : "TASK",
@@ -169,6 +174,7 @@ export async function GET(request: NextRequest) {
         b?.location.away ?? 0,
         b?.timing.officeHours ?? 0,
         b?.timing.beyondHours ?? 0,
+        splitsText,
         e.note ?? "",
       ];
     }),
