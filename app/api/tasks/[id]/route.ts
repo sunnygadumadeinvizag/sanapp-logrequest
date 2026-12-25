@@ -41,6 +41,7 @@ export async function PATCH(request: NextRequest, ctx: RouteCtx) {
   if (typeof body.title === "string" && body.title.trim()) data.title = body.title.trim();
   if (typeof body.description === "string") data.description = body.description.trim() || null;
   if (typeof body.reminderEnabled === "boolean") data.reminderEnabled = body.reminderEnabled;
+  if (typeof body.excludeFromWorkHours === "boolean") data.excludeFromWorkHours = body.excludeFromWorkHours;
   if (typeof body.active === "boolean") data.active = body.active;
   if (typeof body.reminderTime === "string") {
     data.reminderTime = /^\d{2}:\d{2}$/.test(body.reminderTime) ? body.reminderTime : null;

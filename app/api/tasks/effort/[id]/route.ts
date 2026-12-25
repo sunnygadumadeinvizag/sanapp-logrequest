@@ -8,6 +8,7 @@ import {
   type EffortSource,
 } from "@/lib/effort-notify";
 import { istDateFromString, istDateKey, recurrenceLabel } from "@/lib/tasks";
+import { normalizeEffortBreakdown } from "@/lib/effort-breakdown";
 
 export const dynamic = "force-dynamic";
 
@@ -93,6 +94,14 @@ export async function GET(request: NextRequest, ctx: RouteCtx) {
         beyondHoursOffice: wl.beyondHoursOffice,
         beyondHoursHome: wl.beyondHoursHome,
         onHoliday: wl.onHoliday,
+        effortBreakdown: normalizeEffortBreakdown(
+          wl.effortBreakdown,
+          wl,
+          wl.minutes,
+          slot.startMin,
+          slot.endMin
+        ),
+        excludeFromWorkHours: false,
         requestedByUser: wl.requestedByUser,
         viewers: wl.viewers.map((v) => v.user),
         attachments: [],
@@ -112,7 +121,7 @@ export async function GET(request: NextRequest, ctx: RouteCtx) {
     include: {
       user: { select: { id: true, username: true, name: true, primaryRole: true } },
       requestedByUser: { select: { id: true, username: true, name: true } },
-      task: { select: { id: true, title: true, recurrence: true } },
+      task: { select: { id: true, title: true, recurrence: true, excludeFromWorkHours: true } },
       viewers: { include: { user: { select: { id: true, username: true, name: true } } } },
       attachments: { select: { id: true, name: true, size: true, mime: true } },
       comments: {
@@ -145,6 +154,14 @@ export async function GET(request: NextRequest, ctx: RouteCtx) {
       beyondHoursOffice: tl.beyondHoursOffice,
       beyondHoursHome: tl.beyondHoursHome,
       onHoliday: tl.onHoliday,
+      effortBreakdown: normalizeEffortBreakdown(
+        tl.effortBreakdown,
+        tl,
+        tl.minutes,
+        tl.startMin,
+        tl.endMin
+      ),
+      excludeFromWorkHours: tl.task.excludeFromWorkHours,
       requestedByUser: tl.requestedByUser,
       viewers: tl.viewers.map((v) => v.user),
       attachments: tl.attachments,

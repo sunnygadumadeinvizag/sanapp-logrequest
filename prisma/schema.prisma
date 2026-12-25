@@ -255,6 +255,7 @@ model WorkLog {
   onHoliday         Boolean         @default(false)
   requestedByUserId String?
   requestedByUser   AppUser?        @relation("WorkLogRequestedBy", fields: [requestedByUserId], references: [id], onDelete: SetNull)
+  effortBreakdown   Json?
   viewers           EffortViewer[]
   comments          EffortComment[]
   createdAt         DateTime        @default(now())
@@ -319,8 +320,9 @@ model RecurringTask {
   anchorMonth     Int? // 1..12, first month of the cycle for QUARTERLY/HALF_YEARLY
   specificDate    DateTime? // IST date (midnight UTC storage), used when recurrence=ONE_TIME
   reminderEnabled Boolean          @default(true)
-  reminderTime    String? // IST "HH:MM" — when the reminder is pushed; null = 09:00
-  active          Boolean          @default(true)
+  reminderTime         String? // IST "HH:MM" — when the reminder is pushed; null = 09:00
+  excludeFromWorkHours Boolean            @default(false) // true for break/non-work tasks like Lunch, Breakfast
+  active               Boolean            @default(true)
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
   assignees       TaskAssignee[]
@@ -388,6 +390,7 @@ model RecurringTaskLog {
   onHoliday         Boolean             @default(false)
   requestedByUserId String?
   requestedByUser   AppUser?            @relation("TaskLogRequestedBy", fields: [requestedByUserId], references: [id], onDelete: SetNull)
+  effortBreakdown   Json?
   viewers           EffortViewer[]
   comments          EffortComment[]
   // When a TASK_REMINDER / TASK_MISSED notification was pushed for this period

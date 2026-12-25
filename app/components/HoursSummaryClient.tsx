@@ -4,10 +4,12 @@ import { useCallback, useEffect, useState } from "react";
 import { apiPath } from "sanapp-common-ui";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { DatePicker } from "./DatePicker";
 import { PaginationBar } from "./PaginationBar";
-import { Loader2, Ticket, ListTodo, CalendarDays, RefreshCw } from "lucide-react";
+import { Loader2, Ticket, ListTodo, CalendarDays, RefreshCw, Download, X } from "lucide-react";
+import type { BreakdownTotals } from "@/lib/effort-breakdown";
 
 type HoursEntry = {
   id: string;
@@ -39,12 +41,16 @@ type Summary = {
   requestMinutes: number;
   taskMinutes: number;
   totalMinutes: number;
+  nonWorkMinutes?: number;
   totalMinutesLabel: string;
   requestMinutesLabel: string;
   taskMinutesLabel: string;
+  nonWorkMinutesLabel?: string;
+  breakdown?: BreakdownTotals;
   activeDays: number;
   sessions: number;
   taskLogs: number;
+  availableTasks?: Array<{ id: string; title: string; excludeFromWorkHours: boolean }>;
   byDay: DayRow[];
   byRequest: Array<{ id: string; number: number; title: string; minutes: number; sessions: number }>;
   byTask: Array<{ id: string; title: string; minutes: number; logs: number }>;
@@ -81,6 +87,11 @@ export function HoursSummaryClient({
   const [userId, setUserId] = useState(initialUserId || meId);
   const [from, setFrom] = useState(initialFrom || "");
   const [to, setTo] = useState(initialTo || "");
+  const [excludeNonWork, setExcludeNonWork] = useState(true);
+  const [excludeTaskIds, setExcludeTaskIds] = useState<string[]>([]);
+  const [dayType, setDayType] = useState("");
+  const [location, setLocation] = useState("");
+  const [timing, setTiming] = useState("");
   const [data, setData] = useState<Summary | null>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
@@ -100,6 +111,11 @@ export function HoursSummaryClient({
       if (userId) qs.set("userId", userId);
       if (from) qs.set("from", from);
       if (to) qs.set("to", to);
+      qs.set("excludeNonWork", excludeNonWork ? "1" : "0");
+      if (excludeTaskIds.length > 0) qs.set("excludeTaskIds", excludeTaskIds.join(","));
+      if (dayType) qs.set("dayType", dayType);
+      if (location) qs.set("location", location);
+      if (timing) qs.set("timing", timing);
       const res = await fetch(apiPath(`/api/hours?${qs}`), { cache: "no-store" });
       if (!res.ok) {
         const d = await res.json().catch(() => ({}));
@@ -114,7 +130,20 @@ export function HoursSummaryClient({
       setLoading(false);
       setBusy(false);
     }
-  }, [userId, from, to]);
+  }, [userId, from, to, excludeNonWork, excludeTaskIds, dayType, location, timing]);
+
+  const exportQs = (() => {
+    const qs = new URLSearchParams();
+    if (userId) qs.set("userId", userId);
+    if (from) qs.set("from", from);
+    if (to) qs.set("to", to);
+    qs.set("excludeNonWork", excludeNonWork ? "1" : "0");
+    if (excludeTaskIds.length > 0) qs.set("excludeTaskIds", excludeTaskIds.join(","));
+    if (dayType) qs.set("dayType", dayType);
+    if (location) qs.set("location", location);
+    if (timing) qs.set("timing", timing);
+    return qs.toString();
+  })();
 
   useEffect(() => {
     load();
@@ -159,6 +188,12 @@ export function HoursSummaryClient({
           Refresh
         </Button>
         <a
+          href={apiPath(`/api/hours/export?${exportQs}`)}
+          className="inline-flex h-8 items-center rounded-md border bg-background px-3 text-xs font-medium hover:bg-muted"
+        >
+          <Download className="mr-1 h-3.5 w-3.5" /> Export Excel
+        </a>
+        <a
           href={apiPath(
             `/hours/calendar${userId !== meId ? `?user=${userId}` : ""}`
           )}
@@ -166,6 +201,100 @@ export function HoursSummaryClient({
         >
           <CalendarDays className="mr-1 inline h-3.5 w-3.5" /> Calendar
         </a>
+      </div>
+
+      {/* 3-Level & Non-Work Filters */}
+      <div className="flex flex-wrap items-end gap-3 rounded-lg border bg-card p-3">
+        <label className="flex h-9 cursor-pointer items-center gap-2 rounded-md border bg-background px-3 text-xs font-medium">
+          <Checkbox
+            checked={excludeNonWork}
+            onCheckedChange={(v) => setExcludeNonWork(v === true)}
+          />
+          <span>Exclude non-work / break tasks (Lunch, Breakfast)</span>
+        </label>
+        <div className="space-y-1">
+          <Label className="text-[11px]">Day Type</Label>
+          <select
+            className="block h-9 rounded-md border bg-background px-2 text-xs"
+            value={dayType}
+            onChange={(e) => setDayType(e.target.value)}
+          >
+            <option value="">All day types</option>
+            <option value="workingDay">Working Day</option>
+            <option value="onLeave">On Leave</option>
+            <option value="onHoliday">On Holiday</option>
+          </select>
+        </div>
+        <div className="space-y-1">
+          <Label className="text-[11px]">Location</Label>
+          <select
+            className="block h-9 rounded-md border bg-background px-2 text-xs"
+            value={location}
+            onChange={(e) => setLocation(e.target.value)}
+          >
+            <option value="">All locations</option>
+            <option value="office">From Office</option>
+            <option value="home">From Home</option>
+            <option value="away">Away from Office &amp; Home</option>
+          </select>
+        </div>
+        <div className="space-y-1">
+          <Label className="text-[11px]">Timing</Label>
+          <select
+            className="block h-9 rounded-md border bg-background px-2 text-xs"
+            value={timing}
+            onChange={(e) => setTiming(e.target.value)}
+          >
+            <option value="">All timings</option>
+            <option value="officeHours">During Office Hours (09:00–17:30)</option>
+            <option value="beyondHours">Beyond Office Hours</option>
+          </select>
+        </div>
+        {data?.availableTasks && data.availableTasks.length > 0 && (
+          <div className="space-y-1">
+            <Label className="text-[11px]">Exclude specific task</Label>
+            <select
+              className="block h-9 max-w-[14rem] rounded-md border bg-background px-2 text-xs"
+              value=""
+              onChange={(e) => {
+                const id = e.target.value;
+                if (id && !excludeTaskIds.includes(id)) {
+                  setExcludeTaskIds((prev) => [...prev, id]);
+                }
+              }}
+            >
+              <option value="">+ Exclude task…</option>
+              {data.availableTasks
+                .filter((t) => !excludeTaskIds.includes(t.id))
+                .map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.title}
+                    {t.excludeFromWorkHours ? " (Break)" : ""}
+                  </option>
+                ))}
+            </select>
+          </div>
+        )}
+        {excludeTaskIds.length > 0 && (
+          <div className="flex w-full flex-wrap items-center gap-1.5 pt-1">
+            <span className="text-[11px] text-muted-foreground">Excluded:</span>
+            {excludeTaskIds.map((tid) => {
+              const t = data?.availableTasks?.find((x) => x.id === tid);
+              return (
+                <Badge key={tid} variant="secondary" className="gap-1 pr-1 text-[11px] font-normal">
+                  {t?.title ?? tid}
+                  <button
+                    type="button"
+                    onClick={() => setExcludeTaskIds((prev) => prev.filter((x) => x !== tid))}
+                    className="rounded-full p-0.5 hover:bg-muted-foreground/20"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </Badge>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {loading && !data ? (
@@ -207,8 +336,48 @@ export function HoursSummaryClient({
             <div className="rounded-lg border bg-card p-4">
               <p className="text-xs text-muted-foreground">Active days</p>
               <p className="mt-1 text-2xl font-bold">{data.activeDays}</p>
+              {(data.nonWorkMinutes ?? 0) > 0 && (
+                <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                  Break / non-work: {data.nonWorkMinutesLabel || fmtMin(data.nonWorkMinutes ?? 0)}
+                  {excludeNonWork ? " (excluded)" : " (included)"}
+                </p>
+              )}
             </div>
           </div>
+
+          {data.breakdown && (
+            <div className="grid gap-3 rounded-lg border bg-card p-3 sm:grid-cols-3">
+              <div className="text-xs">
+                <p className="font-semibold uppercase tracking-wide text-muted-foreground text-[10px]">
+                  Day Type
+                </p>
+                <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+                  <span>Working: <strong>{fmtMin(data.breakdown.workingDay)}</strong></span>
+                  <span>Leave: <strong>{fmtMin(data.breakdown.onLeave)}</strong></span>
+                  <span>Holiday: <strong>{fmtMin(data.breakdown.onHoliday)}</strong></span>
+                </div>
+              </div>
+              <div className="text-xs sm:border-l sm:pl-3">
+                <p className="font-semibold uppercase tracking-wide text-muted-foreground text-[10px]">
+                  Location
+                </p>
+                <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+                  <span>Office: <strong>{fmtMin(data.breakdown.office)}</strong></span>
+                  <span>Home: <strong>{fmtMin(data.breakdown.home)}</strong></span>
+                  <span>Away: <strong>{fmtMin(data.breakdown.away)}</strong></span>
+                </div>
+              </div>
+              <div className="text-xs sm:border-l sm:pl-3">
+                <p className="font-semibold uppercase tracking-wide text-muted-foreground text-[10px]">
+                  Timing (09:00–17:30 IST)
+                </p>
+                <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+                  <span>Office Hrs: <strong>{fmtMin(data.breakdown.officeHours)}</strong></span>
+                  <span>Beyond Hrs: <strong>{fmtMin(data.breakdown.beyondHours)}</strong></span>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Per-request */}
           <div className="rounded-lg border bg-card">

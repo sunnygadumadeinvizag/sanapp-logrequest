@@ -8,6 +8,15 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { fmtIstDateTime } from "@/lib/labels";
 import {
+  DAY_TYPE_LABELS,
+  LOCATION_LABELS,
+  TIMING_LABELS,
+  type DayTypeKey,
+  type EffortBreakdown,
+  type LocationKey,
+  type TimingKey,
+} from "@/lib/effort-breakdown";
+import {
   ArrowLeft,
   Briefcase,
   CalendarDays,
@@ -59,6 +68,8 @@ export type EffortDetailData = {
   beyondHoursOffice: boolean;
   beyondHoursHome: boolean;
   onHoliday: boolean;
+  effortBreakdown?: EffortBreakdown;
+  excludeFromWorkHours?: boolean;
   requestedByUser: SimpleUser | null;
   viewers: SimpleUser[];
   attachments: { id: string; name: string; size: number }[];
@@ -156,6 +167,11 @@ export function EffortDetailClient({
                 )}
               </Badge>
               <Badge variant="outline">{effort.status}</Badge>
+              {effort.excludeFromWorkHours && (
+                <Badge variant="secondary" className="border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
+                  Non-work / Break
+                </Badge>
+              )}
               <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
                 <CalendarDays className="h-3.5 w-3.5" /> {effort.date}
               </span>
@@ -246,6 +262,26 @@ export function EffortDetailClient({
               <MapPin className="h-3.5 w-3.5" />
               {effort.location} ({effort.inCampus ? "In campus" : "Off campus"})
             </span>
+          )}
+
+          {effort.effortBreakdown && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(Object.entries(effort.effortBreakdown.dayType).filter(([, v]) => (v ?? 0) > 0) as [DayTypeKey, number][]).map(([k, v]) => (
+                <Badge key={`dt-${k}`} variant="outline" className="text-[11px] font-normal">
+                  {DAY_TYPE_LABELS[k]}: {fmtDuration(v)}
+                </Badge>
+              ))}
+              {(Object.entries(effort.effortBreakdown.location).filter(([, v]) => (v ?? 0) > 0) as [LocationKey, number][]).map(([k, v]) => (
+                <Badge key={`loc-${k}`} variant="secondary" className="text-[11px] font-normal">
+                  {LOCATION_LABELS[k]}: {fmtDuration(v)}
+                </Badge>
+              ))}
+              {(Object.entries(effort.effortBreakdown.timing).filter(([, v]) => (v ?? 0) > 0) as [TimingKey, number][]).map(([k, v]) => (
+                <Badge key={`tm-${k}`} variant="outline" className="border-primary/30 text-[11px] font-normal text-primary">
+                  {TIMING_LABELS[k]}: {fmtDuration(v)}
+                </Badge>
+              ))}
+            </div>
           )}
 
           {conditions.length > 0 && (

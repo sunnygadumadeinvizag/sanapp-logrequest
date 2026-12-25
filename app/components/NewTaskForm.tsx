@@ -61,6 +61,7 @@ export function NewTaskForm({
   const [requesterSearch, setRequesterSearch] = useState("");
   const [reminder, setReminder] = useState(false);
   const [reminderTime, setReminderTime] = useState("09:00");
+  const [excludeFromWorkHours, setExcludeFromWorkHours] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -136,6 +137,7 @@ export function NewTaskForm({
           requesterIds,
           reminderEnabled: reminder,
           reminderTime: reminder ? reminderTime : undefined,
+          excludeFromWorkHours,
         }),
       });
       const data = await res.json();
@@ -450,6 +452,19 @@ export function NewTaskForm({
             {requesterIds.length} requester{requesterIds.length === 1 ? "" : "s"} selected
           </p>
         )}
+      </div>
+
+      <div className="rounded-lg border p-3">
+        <label className="flex cursor-pointer items-center gap-2 text-sm font-medium">
+          <Checkbox
+            checked={excludeFromWorkHours}
+            onCheckedChange={(v) => setExcludeFromWorkHours(v === true)}
+          />
+          Non-work / Break task (exclude from work hours — e.g. Lunch, Breakfast)
+        </label>
+        <p className="mt-1 text-xs text-muted-foreground">
+          Entries still show on the daily calendar timeline, but are separated from productive work hour totals and can be filtered in Hours &amp; Reports.
+        </p>
       </div>
 
       <div className="rounded-lg border p-3">

@@ -67,6 +67,7 @@ type Task = {
   scheduleText: string;
   reminderEnabled: boolean;
   reminderTime?: string | null;
+  excludeFromWorkHours?: boolean;
   active: boolean;
   createdAt: string;
   user?: Participant;
@@ -169,6 +170,7 @@ export function TasksClient({
   const [editSpecificDate, setEditSpecificDate] = useState("");
   const [editReminder, setEditReminder] = useState(true);
   const [editReminderTime, setEditReminderTime] = useState("09:00");
+  const [editExcludeFromWorkHours, setEditExcludeFromWorkHours] = useState(false);
   const [editAssignees, setEditAssignees] = useState<string[]>([]);
   const [editViewers, setEditViewers] = useState<string[]>([]);
   const [editRequesters, setEditRequesters] = useState<string[]>([]);
@@ -303,6 +305,7 @@ export function TasksClient({
           specificDate: editSpecificDate || "",
           reminderEnabled: editReminder,
           reminderTime: editReminder ? editReminderTime : null,
+          excludeFromWorkHours: editExcludeFromWorkHours,
           assigneeIds: editAssignees,
           viewerIds: editViewers,
           requesterIds: editRequesters,
@@ -350,6 +353,7 @@ export function TasksClient({
     );
     setEditReminder(t.reminderEnabled);
     setEditReminderTime(t.reminderTime ?? "09:00");
+    setEditExcludeFromWorkHours(Boolean(t.excludeFromWorkHours));
     setEditAssignees(t.assignees.map((a) => a.id));
     setEditViewers((t.viewers ?? []).map((v) => v.id));
     setEditRequesters((t.requesters ?? []).map((r) => r.id));
@@ -408,6 +412,11 @@ export function TasksClient({
                     <div className="flex flex-wrap items-center gap-2">
                       <p className="font-semibold">{t.title}</p>
                       <Badge variant="outline">{REC_LABELS[t.recurrence] ?? t.recurrence}</Badge>
+                      {t.excludeFromWorkHours && (
+                        <Badge variant="secondary" className="border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
+                          Non-work / Break
+                        </Badge>
+                      )}
                       {isOpenTask ? (
                         <>
                           <Badge variant={t.active ? "default" : "secondary"}>
@@ -1076,6 +1085,15 @@ export function TasksClient({
                     </label>
                   ))}
               </div>
+            </div>
+            <div className="rounded-lg border p-3">
+              <label className="flex cursor-pointer items-center gap-2 text-sm font-medium">
+                <Checkbox
+                  checked={editExcludeFromWorkHours}
+                  onCheckedChange={(v) => setEditExcludeFromWorkHours(v === true)}
+                />
+                Non-work / Break task (exclude from work hours — e.g. Lunch, Breakfast)
+              </label>
             </div>
             <div className="rounded-lg border p-3">
               <label className="flex cursor-pointer items-center gap-2 text-sm font-medium">

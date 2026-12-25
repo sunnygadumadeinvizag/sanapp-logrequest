@@ -1,8 +1,24 @@
 import { prisma } from "@/lib/prisma";
 import { fmtMinutes } from "@/lib/labels";
 import { istDateKey, istDateFromString } from "@/lib/tasks";
+import {
+  addToBreakdownTotals,
+  emptyBreakdownTotals,
+  matchesBreakdownFilters,
+  normalizeEffortBreakdown,
+  type BreakdownTotals,
+  type EffortBreakdown,
+} from "@/lib/effort-breakdown";
 
 export type HoursSource = "REQUEST" | "TASK";
+
+export type HoursFilters = {
+  excludeNonWork?: boolean;
+  excludeTaskIds?: string[];
+  dayType?: string | null;
+  location?: string | null;
+  timing?: string | null;
+};
 
 export type HoursEntry = {
   id: string;
@@ -14,9 +30,13 @@ export type HoursEntry = {
   note: string | null;
   startedAt?: string | null;
   endedAt?: string | null;
+  startMin?: number | null;
+  endMin?: number | null;
   periodKey?: string | null;
   status?: string | null;
   number?: number | null; // request number when source=REQUEST
+  excludeFromWorkHours?: boolean;
+  effortBreakdown?: EffortBreakdown;
 };
 
 export type DayHours = {
@@ -37,15 +57,19 @@ export type PersonHoursSummary = {
   requestMinutes: number;
   taskMinutes: number;
   totalMinutes: number;
+  nonWorkMinutes: number;
   totalMinutesLabel: string;
   requestMinutesLabel: string;
   taskMinutesLabel: string;
+  nonWorkMinutesLabel: string;
+  breakdown: BreakdownTotals;
   activeDays: number;
   sessions: number;
   taskLogs: number;
+  availableTasks: Array<{ id: string; title: string; excludeFromWorkHours: boolean }>;
   byDay: DayHours[];
   byRequest: Array<{ id: string; number: number; title: string; minutes: number; sessions: number }>;
-  byTask: Array<{ id: string; title: string; minutes: number; logs: number }>;
+  byTask: Array<{ id: string; title: string; minutes: number; logs: number; excludeFromWorkHours?: boolean }>;
   entries: HoursEntry[];
 };
 
@@ -63,8 +87,12 @@ export async function loadPersonHours(options: {
   from?: string | null;
   to?: string | null;
   limitEntries?: number;
+  filters?: HoursFilters;
 }): Promise<PersonHoursSummary> {
   const { userId } = options;
+  const filters = options.filters ?? {};
+  const excludeNonWork = filters.excludeNonWork !== false;
+  const excludeTaskSet = new Set((filters.excludeTaskIds ?? []).filter(Boolean));
   const now = new Date();
   const defaultFrom = new Date(now.getTime() - 89 * 86400000);
   const fromKey = options.from || istDateKey(defaultFrom);
@@ -105,11 +133,23 @@ export async function loadPersonHours(options: {
         ],
       },
       orderBy: { periodKey: "desc" },
-      include: { task: { select: { id: true, title: true } } },
+      include: { task: { select: { id: true, title: true, excludeFromWorkHours: true } } },
     }),
   ]);
 
+  const availableTasksMap = new Map<string, { id: string; title: string; excludeFromWorkHours: boolean }>();
+  for (const l of taskLogs) {
+    if (!availableTasksMap.has(l.taskId)) {
+      availableTasksMap.set(l.taskId, {
+        id: l.taskId,
+        title: l.task.title,
+        excludeFromWorkHours: l.task.excludeFromWorkHours,
+      });
+    }
+  }
+
   const entries: HoursEntry[] = [];
+  let nonWorkMinutes = 0;
 
   for (const w of workLogs) {
     const date = workLogDayKey(w.startedAt, w.endedAt);
@@ -119,17 +159,34 @@ export async function loadPersonHours(options: {
         ? w.minutes
         : Math.max(0, Math.floor((now.getTime() - w.startedAt.getTime()) / 60000));
     if (minutes <= 0 && w.endedAt == null) continue;
+    const dayStart = istDateFromString(date);
+    const startMin = dayStart
+      ? Math.max(0, Math.min(1425, Math.floor((w.startedAt.getTime() - dayStart.getTime()) / 60000)))
+      : null;
+    const endMin = dayStart
+      ? Math.max(
+          Math.min(1440, (startMin ?? 0) + 1),
+          Math.min(1440, Math.ceil(((w.endedAt ?? now).getTime() - dayStart.getTime()) / 60000))
+        )
+      : null;
+    const actual = w.endedAt != null ? w.minutes : minutes;
+    const breakdown = normalizeEffortBreakdown(w.effortBreakdown, w, actual, startMin, endMin);
+    if (!matchesBreakdownFilters(breakdown, filters)) continue;
     entries.push({
       id: w.id,
       source: "REQUEST",
       date,
-      minutes: w.endedAt != null ? w.minutes : minutes,
+      minutes: actual,
       title: w.request.title,
       refId: w.requestId,
       note: w.note,
       startedAt: w.startedAt.toISOString(),
       endedAt: w.endedAt?.toISOString() ?? null,
+      startMin,
+      endMin,
       number: w.request.number,
+      excludeFromWorkHours: false,
+      effortBreakdown: breakdown,
     });
   }
 
@@ -139,16 +196,28 @@ export async function loadPersonHours(options: {
     else if (/^\d{4}-\d{2}-\d{2}$/.test(l.periodKey)) date = l.periodKey;
     else continue; // multi-day period without work date — skip day grid
     if (date < fromKey || date > toKey) continue;
+    const isNonWork = Boolean(l.task.excludeFromWorkHours);
+    if (isNonWork) {
+      nonWorkMinutes += l.minutes;
+      if (excludeNonWork) continue;
+    }
+    if (excludeTaskSet.has(l.taskId)) continue;
+    const breakdown = normalizeEffortBreakdown(l.effortBreakdown, l, l.minutes, l.startMin, l.endMin);
+    if (!matchesBreakdownFilters(breakdown, filters)) continue;
     entries.push({
-      id: `${l.taskId}:${l.periodKey}`,
+      id: l.id,
       source: "TASK",
       date,
       minutes: l.minutes,
       title: l.task.title,
       refId: l.taskId,
       note: l.note,
+      startMin: l.startMin,
+      endMin: l.endMin,
       periodKey: l.periodKey,
       status: l.status,
+      excludeFromWorkHours: isNonWork,
+      effortBreakdown: breakdown,
     });
   }
 
@@ -156,7 +225,8 @@ export async function loadPersonHours(options: {
 
   const byDayMap = new Map<string, DayHours>();
   const byReq = new Map<string, { id: string; number: number; title: string; minutes: number; sessions: number }>();
-  const byTask = new Map<string, { id: string; title: string; minutes: number; logs: number }>();
+  const byTask = new Map<string, { id: string; title: string; minutes: number; logs: number; excludeFromWorkHours?: boolean }>();
+  const breakdownTotals = emptyBreakdownTotals();
 
   let requestMinutes = 0;
   let taskMinutes = 0;
@@ -164,6 +234,7 @@ export async function loadPersonHours(options: {
   let taskLogCount = 0;
 
   for (const e of entries) {
+    if (e.effortBreakdown) addToBreakdownTotals(breakdownTotals, e.effortBreakdown);
     const day =
       byDayMap.get(e.date) ??
       { date: e.date, requestMinutes: 0, taskMinutes: 0, totalMinutes: 0, entries: [] as HoursEntry[] };
@@ -186,7 +257,13 @@ export async function loadPersonHours(options: {
       day.taskMinutes += e.minutes;
       taskMinutes += e.minutes;
       taskLogCount += 1;
-      const cur = byTask.get(e.refId) ?? { id: e.refId, title: e.title, minutes: 0, logs: 0 };
+      const cur = byTask.get(e.refId) ?? {
+        id: e.refId,
+        title: e.title,
+        minutes: 0,
+        logs: 0,
+        excludeFromWorkHours: e.excludeFromWorkHours,
+      };
       cur.minutes += e.minutes;
       cur.logs += 1;
       byTask.set(e.refId, cur);
@@ -209,12 +286,16 @@ export async function loadPersonHours(options: {
     requestMinutes,
     taskMinutes,
     totalMinutes,
+    nonWorkMinutes,
     totalMinutesLabel: fmtMinutes(totalMinutes),
     requestMinutesLabel: fmtMinutes(requestMinutes),
     taskMinutesLabel: fmtMinutes(taskMinutes),
+    nonWorkMinutesLabel: fmtMinutes(nonWorkMinutes),
+    breakdown: breakdownTotals,
     activeDays: byDay.length,
     sessions,
     taskLogs: taskLogCount,
+    availableTasks: [...availableTasksMap.values()].sort((a, b) => a.title.localeCompare(b.title)),
     byDay,
     byRequest: [...byReq.values()].sort((a, b) => b.minutes - a.minutes),
     byTask: [...byTask.values()].sort((a, b) => b.minutes - a.minutes),
@@ -383,6 +464,7 @@ export async function loadHoursCalendar(options: {
 export async function loadTeamHours(options?: {
   from?: string | null;
   to?: string | null;
+  filters?: HoursFilters;
 }): Promise<{
   from: string;
   to: string;
@@ -394,9 +476,12 @@ export async function loadTeamHours(options?: {
     requestMinutes: number;
     taskMinutes: number;
     totalMinutes: number;
+    nonWorkMinutes: number;
     totalMinutesLabel: string;
     requestMinutesLabel: string;
     taskMinutesLabel: string;
+    nonWorkMinutesLabel: string;
+    breakdown: BreakdownTotals;
     activeDays: number;
     sessions: number;
     taskLogs: number;
@@ -406,7 +491,9 @@ export async function loadTeamHours(options?: {
     requestMinutes: number;
     taskMinutes: number;
     totalMinutes: number;
+    nonWorkMinutes: number;
     totalMinutesLabel: string;
+    breakdown: BreakdownTotals;
   };
 }> {
   const now = new Date();
@@ -419,7 +506,13 @@ export async function loadTeamHours(options?: {
 
   const people = await Promise.all(
     users.map(async (u) => {
-      const s = await loadPersonHours({ userId: u.id, from: fromKey, to: toKey, limitEntries: 1 });
+      const s = await loadPersonHours({
+        userId: u.id,
+        from: fromKey,
+        to: toKey,
+        limitEntries: 1,
+        filters: options?.filters,
+      });
       const last = s.entries[0]?.date ?? null;
       // last activity timestamp from either source
       const [lastWork, lastTask] = await Promise.all([
@@ -449,9 +542,12 @@ export async function loadTeamHours(options?: {
         requestMinutes: s.requestMinutes,
         taskMinutes: s.taskMinutes,
         totalMinutes: s.totalMinutes,
+        nonWorkMinutes: s.nonWorkMinutes,
         totalMinutesLabel: s.totalMinutesLabel,
         requestMinutesLabel: s.requestMinutesLabel,
         taskMinutesLabel: s.taskMinutesLabel,
+        nonWorkMinutesLabel: s.nonWorkMinutesLabel,
+        breakdown: s.breakdown,
         activeDays: s.activeDays,
         sessions: s.sessions,
         taskLogs: s.taskLogs,
@@ -461,12 +557,24 @@ export async function loadTeamHours(options?: {
   );
 
   // Keep people with any history, or all if empty result would hide everyone.
-  const withWork = people.filter((p) => p.totalMinutes > 0 || p.activeDays > 0);
+  const withWork = people.filter((p) => p.totalMinutes > 0 || p.activeDays > 0 || p.nonWorkMinutes > 0);
   const list = withWork.length ? withWork : people;
 
   const requestMinutes = list.reduce((s, p) => s + p.requestMinutes, 0);
   const taskMinutes = list.reduce((s, p) => s + p.taskMinutes, 0);
+  const nonWorkMinutes = list.reduce((s, p) => s + p.nonWorkMinutes, 0);
   const totalMinutes = requestMinutes + taskMinutes;
+  const breakdown = emptyBreakdownTotals();
+  for (const p of list) {
+    breakdown.workingDay += p.breakdown.workingDay;
+    breakdown.onLeave += p.breakdown.onLeave;
+    breakdown.onHoliday += p.breakdown.onHoliday;
+    breakdown.office += p.breakdown.office;
+    breakdown.home += p.breakdown.home;
+    breakdown.away += p.breakdown.away;
+    breakdown.officeHours += p.breakdown.officeHours;
+    breakdown.beyondHours += p.breakdown.beyondHours;
+  }
 
   return {
     from: fromKey,
@@ -476,7 +584,9 @@ export async function loadTeamHours(options?: {
       requestMinutes,
       taskMinutes,
       totalMinutes,
+      nonWorkMinutes,
       totalMinutesLabel: fmtMinutes(totalMinutes),
+      breakdown,
     },
   };
 }

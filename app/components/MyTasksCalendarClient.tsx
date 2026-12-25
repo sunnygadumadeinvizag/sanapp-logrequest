@@ -27,6 +27,16 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { DatePicker } from "./DatePicker";
+import { EffortBreakdownEditor } from "./EffortBreakdownEditor";
+import {
+  breakdownBadges,
+  computeTimingSplit,
+  defaultEffortBreakdown,
+  legacyFlagsFromBreakdown,
+  normalizeEffortBreakdown,
+  validateEffortBreakdown,
+  type EffortBreakdown,
+} from "@/lib/effort-breakdown";
 import {
   Briefcase,
   CalendarDays,
@@ -74,6 +84,8 @@ type EffortEntry = {
   beyondHoursOffice: boolean;
   beyondHoursHome: boolean;
   onHoliday: boolean;
+  effortBreakdown?: EffortBreakdown;
+  excludeFromWorkHours?: boolean;
   requestedByUser?: SimpleUser | null;
   viewers?: SimpleUser[];
   commentCount?: number;
@@ -96,6 +108,7 @@ type SelectableTask = {
   title: string;
   recurrence: string;
   recurrenceLabel: string;
+  excludeFromWorkHours?: boolean;
 };
 
 type DayCalendarResp = {
@@ -103,6 +116,7 @@ type DayCalendarResp = {
   entries: EffortEntry[];
   totals: {
     totalMinutes: number;
+    nonWorkMinutes?: number;
     requestMinutes: number;
     taskMinutes: number;
     count: number;
@@ -233,48 +247,32 @@ function layoutTimedEntries(entries: EffortEntry[]): PositionedEntry[] {
 }
 
 function ConditionBadges({ entry, compact = false }: { entry: EffortEntry; compact?: boolean }) {
-  const items: { key: string; label: string; short: string; cls: string }[] = [];
-  if (entry.onLeave) {
-    items.push({
-      key: "leave",
-      label: "On Leave",
-      short: "Leave",
-      cls: "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200",
-    });
-  }
-  if (entry.beyondHoursOffice) {
-    items.push({
-      key: "office",
-      label: "Beyond Hrs (Office)",
-      short: "Beyond (Office)",
-      cls: "border-purple-200 bg-purple-50 text-purple-800 dark:border-purple-800 dark:bg-purple-950/50 dark:text-purple-200",
-    });
-  }
-  if (entry.beyondHoursHome) {
-    items.push({
-      key: "home",
-      label: "Beyond Hrs (Home)",
-      short: "Beyond (Home)",
-      cls: "border-indigo-200 bg-indigo-50 text-indigo-800 dark:border-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-200",
-    });
-  }
-  if (entry.onHoliday) {
-    items.push({
-      key: "holiday",
-      label: "On Holiday",
-      short: "Holiday",
-      cls: "border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-200",
-    });
-  }
-  if (items.length === 0) return null;
+  const b = entry.effortBreakdown ?? normalizeEffortBreakdown(null, entry, entry.actualMinutes, entry.startMin, entry.endMin);
+  const items = breakdownBadges(b, entry.actualMinutes);
+  const showNonWork = Boolean(entry.excludeFromWorkHours);
+  if (items.length === 0 && !showNonWork) return null;
+  const clsFor = (group: "dayType" | "location" | "timing") => {
+    if (group === "dayType") {
+      return "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200";
+    }
+    if (group === "timing") {
+      return "border-purple-200 bg-purple-50 text-purple-800 dark:border-purple-800 dark:bg-purple-950/50 dark:text-purple-200";
+    }
+    return "border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200";
+  };
   return (
     <div className="flex flex-wrap gap-1">
-      {items.map((it) => (
+      {showNonWork && (
+        <span className="inline-flex items-center rounded border border-amber-300 bg-amber-100/80 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-amber-900 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200">
+          {compact ? "Break" : "Non-work / Break"}
+        </span>
+      )}
+      {items.map((it, i) => (
         <span
-          key={it.key}
-          className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-medium leading-none ${it.cls}`}
+          key={`${it.group}-${i}`}
+          className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-medium leading-none ${clsFor(it.group)}`}
         >
-          {compact ? it.short : it.label}
+          {it.label}
         </span>
       ))}
     </div>
@@ -314,6 +312,9 @@ export function MyTasksCalendarClient() {
   const [beyondHoursOffice, setBeyondHoursOffice] = useState<boolean>(false);
   const [beyondHoursHome, setBeyondHoursHome] = useState<boolean>(false);
   const [onHoliday, setOnHoliday] = useState<boolean>(false);
+  const [breakdown, setBreakdown] = useState<EffortBreakdown>(() =>
+    defaultEffortBreakdown(540, 600, 60)
+  );
   const [requestedByUserId, setRequestedByUserId] = useState<string>("");
   const [selectedViewerIds, setSelectedViewerIds] = useState<string[]>([]);
   const [viewerPickerValue, setViewerPickerValue] = useState<string>("");
@@ -415,6 +416,7 @@ export function MyTasksCalendarClient() {
       setBeyondHoursOffice(false);
       setBeyondHoursHome(false);
       setOnHoliday(false);
+      setBreakdown(defaultEffortBreakdown(safeStart, safeEnd, safeEnd - safeStart));
       setRequestedByUserId("");
       setSelectedViewerIds([]);
       setViewerPickerValue("");
@@ -444,6 +446,10 @@ export function MyTasksCalendarClient() {
     setBeyondHoursOffice(entry.beyondHoursOffice);
     setBeyondHoursHome(entry.beyondHoursHome);
     setOnHoliday(entry.onHoliday);
+    const clampedActual = Math.min(entry.actualMinutes || eMin - sMin, Math.max(15, eMin - sMin));
+    setBreakdown(
+      normalizeEffortBreakdown(entry.effortBreakdown, entry, clampedActual, sMin, eMin)
+    );
     setRequestedByUserId(entry.requestedByUser?.id ?? "");
     setSelectedViewerIds((entry.viewers ?? []).map((v) => v.id));
     setViewerPickerValue("");
@@ -540,23 +546,62 @@ export function MyTasksCalendarClient() {
   const slotSpan = Math.max(0, endMin - startMin);
   const totalActual = (Number(actualHours) || 0) * 60 + (Number(actualMins) || 0);
   const effortExceedsSlot = slotSpan > 0 && totalActual > slotSpan;
+  const breakdownError = validateEffortBreakdown(breakdown, totalActual);
+
+  const syncBreakdownTotal = (nextActual: number, sMin = startMin, eMin = endMin) => {
+    setBreakdown((prev) => {
+      const safe = Math.max(0, Math.round(nextActual || 0));
+      const scaleMap = <K extends string>(m: Partial<Record<K, number>>): Partial<Record<K, number>> => {
+        const keys = (Object.keys(m) as K[]).filter((k) => m[k] !== undefined);
+        if (keys.length === 0) return m;
+        if (keys.length === 1) return { [keys[0]]: safe } as Partial<Record<K, number>>;
+        const oldSum = keys.reduce((acc, k) => acc + (m[k] ?? 0), 0);
+        if (oldSum <= 0) {
+          const base = Math.floor(safe / keys.length);
+          const rem = safe - base * keys.length;
+          const out: Partial<Record<K, number>> = {};
+          keys.forEach((k, idx) => {
+            out[k] = base + (idx === 0 ? rem : 0);
+          });
+          return out;
+        }
+        const out: Partial<Record<K, number>> = {};
+        let assigned = 0;
+        keys.forEach((k, idx) => {
+          if (idx === keys.length - 1) {
+            out[k] = Math.max(0, safe - assigned);
+          } else {
+            const val = Math.round(((m[k] ?? 0) / oldSum) * safe);
+            out[k] = val;
+            assigned += val;
+          }
+        });
+        return out;
+      };
+      return {
+        dayType: scaleMap(prev.dayType),
+        location: scaleMap(prev.location),
+        timing: computeTimingSplit(sMin, eMin, safe),
+      };
+    });
+  };
 
   const handleStartMinChange = (nextStart: number) => {
     setStartMin(nextStart);
     const nextEnd = endMin <= nextStart ? Math.min(1440, nextStart + 15) : endMin;
     if (nextEnd !== endMin) setEndMin(nextEnd);
     const nextSpan = nextEnd - nextStart;
-    if (totalActual > nextSpan && nextSpan > 0) {
-      setActualFromMinutes(nextSpan);
-    }
+    const nextActual = totalActual > nextSpan && nextSpan > 0 ? nextSpan : totalActual;
+    if (nextActual !== totalActual) setActualFromMinutes(nextActual);
+    syncBreakdownTotal(nextActual, nextStart, nextEnd);
   };
 
   const handleEndMinChange = (nextEnd: number) => {
     setEndMin(nextEnd);
     const nextSpan = nextEnd - startMin;
-    if (totalActual > nextSpan && nextSpan > 0) {
-      setActualFromMinutes(nextSpan);
-    }
+    const nextActual = totalActual > nextSpan && nextSpan > 0 ? nextSpan : totalActual;
+    if (nextActual !== totalActual) setActualFromMinutes(nextActual);
+    syncBreakdownTotal(nextActual, startMin, nextEnd);
   };
 
   async function handleSave() {
@@ -579,6 +624,11 @@ export function MyTasksCalendarClient() {
       );
       return;
     }
+    if (breakdownError) {
+      setFormErr(breakdownError);
+      return;
+    }
+    const derived = legacyFlagsFromBreakdown(breakdown);
 
     setSaving(true);
     try {
@@ -597,10 +647,11 @@ export function MyTasksCalendarClient() {
             note,
             location: editingEntry.source === "REQUEST" ? location : undefined,
             inCampus: editingEntry.source === "REQUEST" ? inCampus : undefined,
-            onLeave,
-            beyondHoursOffice,
-            beyondHoursHome,
-            onHoliday,
+            onLeave: derived.onLeave,
+            beyondHoursOffice: derived.beyondHoursOffice,
+            beyondHoursHome: derived.beyondHoursHome,
+            onHoliday: derived.onHoliday,
+            effortBreakdown: breakdown,
             requestedByUserId: requestedByUserId || null,
             viewerIds: selectedViewerIds,
           }),
@@ -614,10 +665,11 @@ export function MyTasksCalendarClient() {
         fd.set("endMin", String(endMin));
         fd.set("actualMinutes", String(totalActual));
         fd.set("note", note);
-        fd.set("onLeave", String(onLeave));
-        fd.set("beyondHoursOffice", String(beyondHoursOffice));
-        fd.set("beyondHoursHome", String(beyondHoursHome));
-        fd.set("onHoliday", String(onHoliday));
+        fd.set("onLeave", String(derived.onLeave));
+        fd.set("beyondHoursOffice", String(derived.beyondHoursOffice));
+        fd.set("beyondHoursHome", String(derived.beyondHoursHome));
+        fd.set("onHoliday", String(derived.onHoliday));
+        fd.set("effortBreakdown", JSON.stringify(breakdown));
         if (requestedByUserId) fd.set("requestedByUserId", requestedByUserId);
         if (selectedViewerIds.length > 0) fd.set("viewerIds", JSON.stringify(selectedViewerIds));
         fd.set("file", file);
@@ -636,10 +688,11 @@ export function MyTasksCalendarClient() {
             note,
             location: source === "REQUEST" ? location : undefined,
             inCampus: source === "REQUEST" ? inCampus : undefined,
-            onLeave,
-            beyondHoursOffice,
-            beyondHoursHome,
-            onHoliday,
+            onLeave: derived.onLeave,
+            beyondHoursOffice: derived.beyondHoursOffice,
+            beyondHoursHome: derived.beyondHoursHome,
+            onHoliday: derived.onHoliday,
+            effortBreakdown: breakdown,
             requestedByUserId: requestedByUserId || null,
             viewerIds: selectedViewerIds,
           }),
@@ -649,8 +702,10 @@ export function MyTasksCalendarClient() {
       const d = await res.json().catch(() => ({}));
       if (!res.ok) {
         setFormErr(
-          d?.error === "effort_exceeds_slot_duration"
-            ? "Actual effort cannot exceed the selected time window duration."
+          d?.error === "invalid_breakdown"
+            ? d?.detail ?? "Please check your 3-level effort split minutes."
+            : d?.error === "effort_exceeds_slot_duration"
+              ? "Actual effort cannot exceed the selected time window duration."
             : d?.error === "file_too_large"
               ? "PDF must be 1 MB or smaller"
               : d?.error === "unsupported_type"
@@ -833,10 +888,10 @@ export function MyTasksCalendarClient() {
       )}
 
       {/* Compact Summary Strip */}
-      <div className="grid gap-3 sm:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-5">
         <div className="rounded-lg border bg-card px-3.5 py-2.5">
           <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-            Total Effort
+            Work Effort
           </p>
           <p className="mt-0.5 text-xl font-bold tracking-tight text-primary">
             {fmtDuration(data?.totals.totalMinutes ?? 0)}
@@ -844,7 +899,7 @@ export function MyTasksCalendarClient() {
         </div>
         <div className="rounded-lg border border-l-4 border-l-emerald-500 bg-card px-3.5 py-2.5">
           <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-            Task Effort
+            Task Work
           </p>
           <p className="mt-0.5 text-xl font-bold tracking-tight">
             {fmtDuration(data?.totals.taskMinutes ?? 0)}
@@ -858,16 +913,25 @@ export function MyTasksCalendarClient() {
             {fmtDuration(data?.totals.requestMinutes ?? 0)}
           </p>
         </div>
+        <div className="rounded-lg border border-l-4 border-l-amber-400 bg-card px-3.5 py-2.5">
+          <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+            Non-work / Break
+          </p>
+          <p className="mt-0.5 text-xl font-bold tracking-tight text-amber-700 dark:text-amber-300">
+            {fmtDuration(data?.totals.nonWorkMinutes ?? 0)}
+          </p>
+        </div>
         <div className="rounded-lg border bg-card px-3.5 py-2.5">
           <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-            Entries &amp; Conditions
+            Entries &amp; Flags
           </p>
           <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
             <span className="text-xl font-bold tracking-tight">{data?.totals.count ?? 0}</span>
-            {dayFlags.onLeave && <Badge variant="outline">On Leave</Badge>}
+            {dayFlags.onLeave && <Badge variant="outline">Leave</Badge>}
             {dayFlags.onHoliday && <Badge variant="destructive">Holiday</Badge>}
-            {dayFlags.beyondOffice && <Badge variant="secondary">Beyond (Office)</Badge>}
-            {dayFlags.beyondHome && <Badge variant="secondary">Beyond (Home)</Badge>}
+            {(dayFlags.beyondOffice || dayFlags.beyondHome) && (
+              <Badge variant="secondary">Beyond Hrs</Badge>
+            )}
           </div>
         </div>
       </div>
@@ -1069,9 +1133,11 @@ export function MyTasksCalendarClient() {
                           openEditDialog(entry);
                         }}
                         className={`group pointer-events-auto absolute z-10 cursor-pointer overflow-hidden rounded-md border border-l-4 bg-card p-1.5 shadow-xs transition-all hover:z-20 hover:shadow-md ${
-                          isReq
-                            ? "border-border border-l-blue-500"
-                            : "border-border border-l-emerald-500"
+                          entry.excludeFromWorkHours
+                            ? "border-dashed border-amber-300 border-l-amber-400 bg-amber-50/40 dark:border-amber-800 dark:bg-amber-950/20"
+                            : isReq
+                              ? "border-border border-l-blue-500"
+                              : "border-border border-l-emerald-500"
                         }`}
                         style={{
                           top: top + 1,
@@ -1204,7 +1270,11 @@ export function MyTasksCalendarClient() {
                   <div
                     key={`card-${entry.source}-${entry.id}`}
                     className={`rounded-lg border border-l-4 bg-background p-3 transition-shadow hover:shadow-xs ${
-                      isReq ? "border-l-blue-500" : "border-l-emerald-500"
+                      entry.excludeFromWorkHours
+                        ? "border-dashed border-l-amber-400"
+                        : isReq
+                          ? "border-l-blue-500"
+                          : "border-l-emerald-500"
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
@@ -1555,7 +1625,11 @@ export function MyTasksCalendarClient() {
                       min={0}
                       max={24}
                       value={actualHours}
-                      onChange={(e) => setActualHours(e.target.value)}
+                      onChange={(e) => {
+                        const h = e.target.value;
+                        setActualHours(h);
+                        syncBreakdownTotal((Number(h) || 0) * 60 + (Number(actualMins) || 0));
+                      }}
                       className="h-9"
                     />
                   </div>
@@ -1566,7 +1640,11 @@ export function MyTasksCalendarClient() {
                       min={0}
                       max={59}
                       value={actualMins}
-                      onChange={(e) => setActualMins(e.target.value)}
+                      onChange={(e) => {
+                        const m = e.target.value;
+                        setActualMins(m);
+                        syncBreakdownTotal((Number(actualHours) || 0) * 60 + (Number(m) || 0));
+                      }}
                       className="h-9"
                     />
                   </div>
@@ -1585,7 +1663,10 @@ export function MyTasksCalendarClient() {
                         key={p.label}
                         type="button"
                         disabled={disabled}
-                        onClick={() => setActualFromMinutes(p.mins)}
+                        onClick={() => {
+                          setActualFromMinutes(p.mins);
+                          syncBreakdownTotal(p.mins);
+                        }}
                         className="rounded border bg-background px-1.5 py-0.5 text-[10px] font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         {p.label}
@@ -1661,35 +1742,12 @@ export function MyTasksCalendarClient() {
               </div>
             )}
 
-            {/* Work Conditions */}
-            <div className="flex flex-wrap gap-x-4 gap-y-2 rounded-md border px-3 py-2.5">
-              <label className="flex cursor-pointer items-center gap-1.5 text-xs">
-                <Checkbox checked={onLeave} onCheckedChange={(v) => setOnLeave(v === true)} />
-                <Palmtree className="h-3.5 w-3.5 text-amber-600" />
-                <span>On Leave</span>
-              </label>
-              <label className="flex cursor-pointer items-center gap-1.5 text-xs">
-                <Checkbox checked={onHoliday} onCheckedChange={(v) => setOnHoliday(v === true)} />
-                <Sun className="h-3.5 w-3.5 text-rose-600" />
-                <span>On Holiday</span>
-              </label>
-              <label className="flex cursor-pointer items-center gap-1.5 text-xs">
-                <Checkbox
-                  checked={beyondHoursOffice}
-                  onCheckedChange={(v) => setBeyondHoursOffice(v === true)}
-                />
-                <Briefcase className="h-3.5 w-3.5 text-purple-600" />
-                <span>Beyond Hrs (Office)</span>
-              </label>
-              <label className="flex cursor-pointer items-center gap-1.5 text-xs">
-                <Checkbox
-                  checked={beyondHoursHome}
-                  onCheckedChange={(v) => setBeyondHoursHome(v === true)}
-                />
-                <Home className="h-3.5 w-3.5 text-indigo-600" />
-                <span>Beyond Hrs (Home)</span>
-              </label>
-            </div>
+            {/* 3-Level Work Classification */}
+            <EffortBreakdownEditor
+              value={breakdown}
+              totalMinutes={totalActual}
+              onChange={setBreakdown}
+            />
 
             {/* Work Note */}
             <div className="space-y-1">
@@ -1752,7 +1810,11 @@ export function MyTasksCalendarClient() {
               <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>
                 Cancel
               </Button>
-              <Button type="button" disabled={saving || effortExceedsSlot} onClick={handleSave}>
+              <Button
+                type="button"
+                disabled={saving || effortExceedsSlot || Boolean(breakdownError)}
+                onClick={handleSave}
+              >
                 {saving && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
                 {editingEntry ? "Save Changes" : "Log Effort"}
               </Button>

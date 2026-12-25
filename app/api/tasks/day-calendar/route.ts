@@ -3,6 +3,13 @@ import { prisma } from "@/lib/prisma";
 import { sessionUser, fmtRequestNumber } from "@/lib/requests";
 import { notifyEffortLogged, resolveEffortAudience } from "@/lib/effort-notify";
 import {
+  defaultEffortBreakdown,
+  legacyFlagsFromBreakdown,
+  normalizeEffortBreakdown,
+  validateEffortBreakdown,
+  type EffortBreakdown,
+} from "@/lib/effort-breakdown";
+import {
   ALLOWED_TASK_PDF,
   MAX_PDF_BYTES,
   canLogOnTask,
@@ -139,7 +146,7 @@ export async function GET(request: NextRequest) {
       },
       orderBy: [{ startMin: "asc" }, { createdAt: "asc" }],
       include: {
-        task: { select: { id: true, title: true, recurrence: true } },
+        task: { select: { id: true, title: true, recurrence: true, excludeFromWorkHours: true } },
         attachments: { select: { id: true, name: true, size: true } },
         requestedByUser: { select: { id: true, username: true, name: true } },
         viewers: { include: { user: { select: { id: true, username: true, name: true } } } },
@@ -175,6 +182,7 @@ export async function GET(request: NextRequest) {
         id: true,
         title: true,
         recurrence: true,
+        excludeFromWorkHours: true,
       },
     }),
     prisma.appUser.findMany({
@@ -210,6 +218,14 @@ export async function GET(request: NextRequest) {
         beyondHoursOffice: w.beyondHoursOffice,
         beyondHoursHome: w.beyondHoursHome,
         onHoliday: w.onHoliday,
+        effortBreakdown: normalizeEffortBreakdown(
+          w.effortBreakdown,
+          w,
+          actualMinutes,
+          startMin,
+          endMin
+        ),
+        excludeFromWorkHours: false,
         requestedByUser: w.requestedByUser,
         viewers: w.viewers.map((v) => v.user),
         commentCount: w._count.comments,
@@ -232,6 +248,14 @@ export async function GET(request: NextRequest) {
       beyondHoursOffice: l.beyondHoursOffice,
       beyondHoursHome: l.beyondHoursHome,
       onHoliday: l.onHoliday,
+      effortBreakdown: normalizeEffortBreakdown(
+        l.effortBreakdown,
+        l,
+        l.minutes,
+        l.startMin,
+        l.endMin
+      ),
+      excludeFromWorkHours: l.task.excludeFromWorkHours,
       requestedByUser: l.requestedByUser,
       viewers: l.viewers.map((v) => v.user),
       commentCount: l._count.comments,
@@ -250,7 +274,10 @@ export async function GET(request: NextRequest) {
     .filter((e) => e.source === "REQUEST")
     .reduce((sum, e) => sum + e.actualMinutes, 0);
   const taskMinutes = entries
-    .filter((e) => e.source === "TASK")
+    .filter((e) => e.source === "TASK" && !e.excludeFromWorkHours)
+    .reduce((sum, e) => sum + e.actualMinutes, 0);
+  const nonWorkMinutes = entries
+    .filter((e) => e.source === "TASK" && e.excludeFromWorkHours)
     .reduce((sum, e) => sum + e.actualMinutes, 0);
 
   return NextResponse.json({
@@ -258,6 +285,7 @@ export async function GET(request: NextRequest) {
     entries,
     totals: {
       totalMinutes: requestMinutes + taskMinutes,
+      nonWorkMinutes,
       requestMinutes,
       taskMinutes,
       count: entries.length,
@@ -275,6 +303,7 @@ export async function GET(request: NextRequest) {
       title: t.title,
       recurrence: t.recurrence,
       recurrenceLabel: recurrenceLabel(t.recurrence),
+      excludeFromWorkHours: t.excludeFromWorkHours,
     })),
     users,
   });
@@ -338,10 +367,42 @@ export async function POST(request: NextRequest) {
   }
 
   const note = typeof body.note === "string" ? body.note.trim() || null : null;
-  const onLeave = asBool(body.onLeave);
-  const beyondHoursOffice = asBool(body.beyondHoursOffice);
-  const beyondHoursHome = asBool(body.beyondHoursHome);
-  const onHoliday = asBool(body.onHoliday);
+  let parsedRawBreakdown: unknown = body.effortBreakdown;
+  if (typeof parsedRawBreakdown === "string") {
+    try {
+      parsedRawBreakdown = JSON.parse(parsedRawBreakdown);
+    } catch {
+      parsedRawBreakdown = undefined;
+    }
+  }
+  const effortBreakdown: EffortBreakdown = parsedRawBreakdown
+    ? normalizeEffortBreakdown(parsedRawBreakdown, {}, actualMinutes, startMin, endMin)
+    : body.onLeave !== undefined || body.onHoliday !== undefined || body.beyondHoursOffice !== undefined || body.beyondHoursHome !== undefined
+      ? normalizeEffortBreakdown(
+          null,
+          {
+            onLeave: asBool(body.onLeave),
+            onHoliday: asBool(body.onHoliday),
+            beyondHoursOffice: asBool(body.beyondHoursOffice),
+            beyondHoursHome: asBool(body.beyondHoursHome),
+          },
+          actualMinutes,
+          startMin,
+          endMin
+        )
+      : defaultEffortBreakdown(startMin, endMin, actualMinutes);
+
+  if (parsedRawBreakdown) {
+    const breakdownErr = validateEffortBreakdown(effortBreakdown, actualMinutes);
+    if (breakdownErr) {
+      return NextResponse.json({ error: "invalid_breakdown", detail: breakdownErr }, { status: 400 });
+    }
+  }
+  const derivedFlags = legacyFlagsFromBreakdown(effortBreakdown);
+  const onLeave = derivedFlags.onLeave;
+  const beyondHoursOffice = derivedFlags.beyondHoursOffice;
+  const beyondHoursHome = derivedFlags.beyondHoursHome;
+  const onHoliday = derivedFlags.onHoliday;
   const requestedByUserId =
     typeof body.requestedByUserId === "string" && body.requestedByUserId.trim()
       ? body.requestedByUserId.trim()
@@ -380,6 +441,7 @@ export async function POST(request: NextRequest) {
         beyondHoursOffice,
         beyondHoursHome,
         onHoliday,
+        effortBreakdown,
         requestedByUserId,
         ...(viewerIds.length > 0
           ? { viewers: { createMany: { data: viewerIds.map((userId) => ({ userId })) } } }
@@ -478,6 +540,7 @@ export async function POST(request: NextRequest) {
           beyondHoursOffice,
           beyondHoursHome,
           onHoliday,
+          effortBreakdown,
           requestedByUserId,
         },
       })
@@ -495,6 +558,7 @@ export async function POST(request: NextRequest) {
           beyondHoursOffice,
           beyondHoursHome,
           onHoliday,
+          effortBreakdown,
           requestedByUserId,
         },
         create: {
@@ -512,6 +576,7 @@ export async function POST(request: NextRequest) {
           beyondHoursOffice,
           beyondHoursHome,
           onHoliday,
+          effortBreakdown,
           requestedByUserId,
         },
       });
@@ -608,10 +673,14 @@ export async function PATCH(request: NextRequest) {
   }
 
   const note = typeof body.note === "string" ? body.note.trim() || null : null;
-  const onLeave = asBool(body.onLeave);
-  const beyondHoursOffice = asBool(body.beyondHoursOffice);
-  const beyondHoursHome = asBool(body.beyondHoursHome);
-  const onHoliday = asBool(body.onHoliday);
+  let parsedRawBreakdown: unknown = body.effortBreakdown;
+  if (typeof parsedRawBreakdown === "string") {
+    try {
+      parsedRawBreakdown = JSON.parse(parsedRawBreakdown);
+    } catch {
+      parsedRawBreakdown = undefined;
+    }
+  }
   const hasRequestedBy = Object.prototype.hasOwnProperty.call(body, "requestedByUserId");
   const requestedByUserId =
     typeof body.requestedByUserId === "string" && body.requestedByUserId.trim()
@@ -619,6 +688,26 @@ export async function PATCH(request: NextRequest) {
       : null;
   const hasViewers = Object.prototype.hasOwnProperty.call(body, "viewerIds");
   const viewerIds = hasViewers ? parseViewerIds(body.viewerIds, me.id) : [];
+
+  const resolvePatchBreakdown = (
+    actualMinutes: number,
+    existingFlags: {
+      onLeave: boolean;
+      onHoliday: boolean;
+      beyondHoursOffice: boolean;
+      beyondHoursHome: boolean;
+      effortBreakdown: unknown;
+    }
+  ): { breakdown: EffortBreakdown; flags: ReturnType<typeof legacyFlagsFromBreakdown>; error: string | null } => {
+    const breakdown = parsedRawBreakdown
+      ? normalizeEffortBreakdown(parsedRawBreakdown, {}, actualMinutes, startMin, endMin)
+      : normalizeEffortBreakdown(existingFlags.effortBreakdown, existingFlags, actualMinutes, startMin, endMin);
+    if (parsedRawBreakdown) {
+      const err = validateEffortBreakdown(breakdown, actualMinutes);
+      if (err) return { breakdown, flags: legacyFlagsFromBreakdown(breakdown), error: err };
+    }
+    return { breakdown, flags: legacyFlagsFromBreakdown(breakdown), error: null };
+  };
 
   if (source === "REQUEST") {
     const existing = await prisma.workLog.findUnique({ where: { id } });
@@ -641,6 +730,11 @@ export async function PATCH(request: NextRequest) {
       );
     }
 
+    const resolved = resolvePatchBreakdown(actualMinutes, existing);
+    if (resolved.error) {
+      return NextResponse.json({ error: "invalid_breakdown", detail: resolved.error }, { status: 400 });
+    }
+
     const startedAt =
       startMin !== null
         ? new Date(bounds.dayStartUtc.getTime() + startMin * 60000)
@@ -661,10 +755,11 @@ export async function PATCH(request: NextRequest) {
         note,
         location,
         inCampus,
-        onLeave,
-        beyondHoursOffice,
-        beyondHoursHome,
-        onHoliday,
+        onLeave: resolved.flags.onLeave,
+        beyondHoursOffice: resolved.flags.beyondHoursOffice,
+        beyondHoursHome: resolved.flags.beyondHoursHome,
+        onHoliday: resolved.flags.onHoliday,
+        effortBreakdown: resolved.breakdown,
         ...(hasRequestedBy ? { requestedByUserId } : {}),
       },
     });
@@ -719,6 +814,11 @@ export async function PATCH(request: NextRequest) {
     );
   }
 
+  const resolved = resolvePatchBreakdown(actualMinutes, existing);
+  if (resolved.error) {
+    return NextResponse.json({ error: "invalid_breakdown", detail: resolved.error }, { status: 400 });
+  }
+
   let nextLogDate = existing.logDate;
   if (typeof body.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.date)) {
     nextLogDate = istDateFromString(body.date) ?? existing.logDate;
@@ -734,10 +834,11 @@ export async function PATCH(request: NextRequest) {
       note,
       logDate: nextLogDate,
       loggedAt: existing.loggedAt ?? new Date(),
-      onLeave,
-      beyondHoursOffice,
-      beyondHoursHome,
-      onHoliday,
+      onLeave: resolved.flags.onLeave,
+      beyondHoursOffice: resolved.flags.beyondHoursOffice,
+      beyondHoursHome: resolved.flags.beyondHoursHome,
+      onHoliday: resolved.flags.onHoliday,
+      effortBreakdown: resolved.breakdown,
       ...(hasRequestedBy ? { requestedByUserId } : {}),
     },
   });

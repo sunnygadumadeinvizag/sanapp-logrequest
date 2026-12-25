@@ -1,15 +1,23 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sessionUser } from "@/lib/requests";
-import { loadPersonHours, loadTeamHours } from "@/lib/hours";
+import { loadPersonHours, loadTeamHours, type HoursFilters } from "@/lib/hours";
 
 export const dynamic = "force-dynamic";
 
+function parseFilters(url: URL): HoursFilters {
+  const excludeNonWork = url.searchParams.get("excludeNonWork") !== "0" && url.searchParams.get("excludeNonWork") !== "false";
+  const rawExcludeIds = url.searchParams.get("excludeTaskIds") ?? "";
+  const excludeTaskIds = rawExcludeIds
+    ? rawExcludeIds.split(",").map((s) => s.trim()).filter(Boolean)
+    : [];
+  const dayType = url.searchParams.get("dayType") || null;
+  const location = url.searchParams.get("location") || null;
+  const timing = url.searchParams.get("timing") || null;
+  return { excludeNonWork, excludeTaskIds, dayType, location, timing };
+}
+
 /**
- * GET /api/hours?userId=&from=YYYY-MM-DD&to=YYYY-MM-DD&team=1
- *
- * - Without userId (or with own id): personal request+task hours.
- * - With userId: requires POC/ADMIN (or self).
- * - team=1: POC/ADMIN cross-person rollup.
+ * GET /api/hours?userId=&from=YYYY-MM-DD&to=YYYY-MM-DD&team=1&excludeNonWork=1&excludeTaskIds=&dayType=&location=&timing=
  */
 export async function GET(request: NextRequest) {
   const me = await sessionUser();
@@ -20,12 +28,13 @@ export async function GET(request: NextRequest) {
   const to = url.searchParams.get("to");
   const userId = url.searchParams.get("userId");
   const team = url.searchParams.get("team") === "1";
+  const filters = parseFilters(url);
 
   if (team) {
     if (me.role !== "POC" && me.role !== "ADMIN") {
       return NextResponse.json({ error: "forbidden" }, { status: 403 });
     }
-    const data = await loadTeamHours({ from, to });
+    const data = await loadTeamHours({ from, to, filters });
     return NextResponse.json(data);
   }
 
@@ -38,7 +47,8 @@ export async function GET(request: NextRequest) {
     userId: targetId,
     from,
     to,
-    limitEntries: 250,
+    limitEntries: 500,
+    filters,
   });
   return NextResponse.json({ ...data, canViewOthers: me.role === "POC" || me.role === "ADMIN" });
 }

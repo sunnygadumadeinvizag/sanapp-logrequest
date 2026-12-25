@@ -4,11 +4,13 @@ import { useCallback, useEffect, useState } from "react";
 import { apiPath } from "sanapp-common-ui";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { DatePicker } from "./DatePicker";
 import { PaginationBar } from "./PaginationBar";
-import { Loader2, CalendarDays, RefreshCw, Search } from "lucide-react";
+import { Loader2, CalendarDays, RefreshCw, Search, Download } from "lucide-react";
+import type { BreakdownTotals } from "@/lib/effort-breakdown";
 
 type PersonRow = {
   userId: string;
@@ -18,9 +20,11 @@ type PersonRow = {
   requestMinutes: number;
   taskMinutes: number;
   totalMinutes: number;
+  nonWorkMinutes?: number;
   totalMinutesLabel: string;
   requestMinutesLabel: string;
   taskMinutesLabel: string;
+  breakdown?: BreakdownTotals;
   activeDays: number;
   sessions: number;
   taskLogs: number;
@@ -35,7 +39,9 @@ type TeamResp = {
     requestMinutes: number;
     taskMinutes: number;
     totalMinutes: number;
+    nonWorkMinutes?: number;
     totalMinutesLabel: string;
+    breakdown?: BreakdownTotals;
   };
 };
 
@@ -66,6 +72,10 @@ export function AdminHoursClient({ meId }: { meId: string }) {
   const [busy, setBusy] = useState(false);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
+  const [excludeNonWork, setExcludeNonWork] = useState(true);
+  const [dayType, setDayType] = useState("");
+  const [location, setLocation] = useState("");
+  const [timing, setTiming] = useState("");
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(15);
@@ -78,6 +88,10 @@ export function AdminHoursClient({ meId }: { meId: string }) {
       const qs = new URLSearchParams({ team: "1" });
       if (from) qs.set("from", from);
       if (to) qs.set("to", to);
+      qs.set("excludeNonWork", excludeNonWork ? "1" : "0");
+      if (dayType) qs.set("dayType", dayType);
+      if (location) qs.set("location", location);
+      if (timing) qs.set("timing", timing);
       const res = await fetch(apiPath(`/api/hours?${qs}`), { cache: "no-store" });
       if (!res.ok) {
         const d = await res.json().catch(() => ({}));
@@ -92,7 +106,18 @@ export function AdminHoursClient({ meId }: { meId: string }) {
       setLoading(false);
       setBusy(false);
     }
-  }, [from, to]);
+  }, [from, to, excludeNonWork, dayType, location, timing]);
+
+  const exportQs = (() => {
+    const qs = new URLSearchParams({ team: "1" });
+    if (from) qs.set("from", from);
+    if (to) qs.set("to", to);
+    qs.set("excludeNonWork", excludeNonWork ? "1" : "0");
+    if (dayType) qs.set("dayType", dayType);
+    if (location) qs.set("location", location);
+    if (timing) qs.set("timing", timing);
+    return qs.toString();
+  })();
 
   useEffect(() => {
     load();
@@ -141,9 +166,54 @@ export function AdminHoursClient({ meId }: { meId: string }) {
           {busy ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="mr-1 h-3.5 w-3.5" />}
           Refresh
         </Button>
+        <a
+          href={apiPath(`/api/hours/export?${exportQs}`)}
+          className="inline-flex h-8 items-center rounded-md border bg-background px-3 text-xs font-medium hover:bg-muted"
+        >
+          <Download className="mr-1 h-3.5 w-3.5" /> Export Excel
+        </a>
         <a href={apiPath("/hours/calendar")} className="iipe-btn !py-1.5 text-xs">
           <CalendarDays className="mr-1 inline h-3.5 w-3.5" /> My calendar
         </a>
+      </div>
+
+      <div className="flex flex-wrap items-end gap-3 rounded-lg border bg-card p-3">
+        <label className="flex h-9 cursor-pointer items-center gap-2 rounded-md border bg-background px-3 text-xs font-medium">
+          <Checkbox
+            checked={excludeNonWork}
+            onCheckedChange={(v) => setExcludeNonWork(v === true)}
+          />
+          <span>Exclude non-work / break tasks (Lunch, Breakfast)</span>
+        </label>
+        <select
+          className="h-9 rounded-md border bg-background px-2 text-xs"
+          value={dayType}
+          onChange={(e) => setDayType(e.target.value)}
+        >
+          <option value="">All day types</option>
+          <option value="workingDay">Working Day</option>
+          <option value="onLeave">On Leave</option>
+          <option value="onHoliday">On Holiday</option>
+        </select>
+        <select
+          className="h-9 rounded-md border bg-background px-2 text-xs"
+          value={location}
+          onChange={(e) => setLocation(e.target.value)}
+        >
+          <option value="">All locations</option>
+          <option value="office">From Office</option>
+          <option value="home">From Home</option>
+          <option value="away">Away from Office &amp; Home</option>
+        </select>
+        <select
+          className="h-9 rounded-md border bg-background px-2 text-xs"
+          value={timing}
+          onChange={(e) => setTiming(e.target.value)}
+        >
+          <option value="">All timings</option>
+          <option value="officeHours">During Office Hours (09:00–17:30)</option>
+          <option value="beyondHours">Beyond Office Hours</option>
+        </select>
       </div>
 
       {data && (
@@ -159,6 +229,11 @@ export function AdminHoursClient({ meId }: { meId: string }) {
           <div className="rounded-lg border bg-card p-4">
             <p className="text-xs text-muted-foreground">Task hours</p>
             <p className="mt-1 text-2xl font-bold text-emerald-700">{fmtMin(data.totals.taskMinutes)}</p>
+            {(data.totals.nonWorkMinutes ?? 0) > 0 && (
+              <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                Break / non-work: {fmtMin(data.totals.nonWorkMinutes ?? 0)}
+              </p>
+            )}
           </div>
         </div>
       )}

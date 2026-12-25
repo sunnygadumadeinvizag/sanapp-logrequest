@@ -67,6 +67,7 @@ export default async function TasksPage() {
       scheduleText: scheduleDescription(schedule),
       reminderEnabled: t.reminderEnabled,
       reminderTime: t.reminderTime,
+      excludeFromWorkHours: t.excludeFromWorkHours,
       active: t.active,
       createdAt: t.createdAt.toISOString(),
       user: t.user,
