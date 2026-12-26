@@ -283,6 +283,8 @@ export function validateEffortBreakdown(
   actualMinutes: number
 ): string | null {
   const actual = Math.max(0, Math.round(actualMinutes || 0));
+  // Non-work / break entries logged with 0m actual effort don't need split minutes.
+  if (actual === 0) return null;
   if (!b.segments || b.segments.length === 0) {
     return "Add at least one effort classification split.";
   }
@@ -335,6 +337,7 @@ export function breakdownBadges(
   b: EffortBreakdown,
   _actualMinutes: number
 ): { label: string; group: "dayType" | "location" | "timing" }[] {
+  if (_actualMinutes <= 0) return [];
   const segs = b.segments ?? [];
   const multi = segs.length > 1;
   return segs.map((s) => {

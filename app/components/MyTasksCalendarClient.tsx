@@ -444,7 +444,8 @@ export function MyTasksCalendarClient() {
     const eMin = entry.endMin ?? Math.min(1440, sMin + Math.max(15, entry.actualMinutes || 30));
     setStartMin(sMin);
     setEndMin(eMin);
-    setActualFromMinutes(Math.min(entry.actualMinutes || eMin - sMin, Math.max(15, eMin - sMin)));
+    const clampedActual = Math.min(entry.actualMinutes ?? eMin - sMin, Math.max(15, eMin - sMin));
+    setActualFromMinutes(clampedActual);
     setNote(entry.note ?? "");
     setLocation(entry.location ?? "");
     setInCampus(entry.inCampus ?? true);
@@ -452,7 +453,6 @@ export function MyTasksCalendarClient() {
     setBeyondHoursOffice(entry.beyondHoursOffice);
     setBeyondHoursHome(entry.beyondHoursHome);
     setOnHoliday(entry.onHoliday);
-    const clampedActual = Math.min(entry.actualMinutes || eMin - sMin, Math.max(15, eMin - sMin));
     setBreakdown(
       normalizeEffortBreakdown(entry.effortBreakdown, entry, clampedActual, sMin, eMin)
     );
@@ -551,10 +551,19 @@ export function MyTasksCalendarClient() {
     }
   }
 
+  const selectedTaskObj =
+    source === "TASK" ? data?.tasks.find((t) => t.id === targetId) : undefined;
+  const isNonWorkSelected = editingEntry
+    ? Boolean(editingEntry.excludeFromWorkHours)
+    : Boolean(selectedTaskObj?.excludeFromWorkHours);
+
   const slotSpan = Math.max(0, endMin - startMin);
   const totalActual = (Number(actualHours) || 0) * 60 + (Number(actualMins) || 0);
   const effortExceedsSlot = slotSpan > 0 && totalActual > slotSpan;
-  const breakdownError = validateEffortBreakdown(breakdown, totalActual);
+  const breakdownError =
+    isNonWorkSelected && totalActual === 0
+      ? null
+      : validateEffortBreakdown(breakdown, totalActual);
 
   const syncBreakdownTotal = (nextActual: number, sMin = startMin, eMin = endMin, slotChanged = false) => {
     setBreakdown((prev) => {
@@ -620,8 +629,16 @@ export function MyTasksCalendarClient() {
       setFormErr("End time must be after start time");
       return;
     }
-    if (!Number.isFinite(totalActual) || totalActual <= 0 || totalActual > 1440) {
-      setFormErr("Actual effort must be between 1 minute and 24 hours");
+    if (
+      !Number.isFinite(totalActual) ||
+      (isNonWorkSelected ? totalActual < 0 : totalActual <= 0) ||
+      totalActual > 1440
+    ) {
+      setFormErr(
+        isNonWorkSelected
+          ? "Actual effort must be between 0 minutes and 24 hours"
+          : "Actual effort must be between 1 minute and 24 hours"
+      );
       return;
     }
     if (totalActual > slotSpan) {
@@ -1698,6 +1715,7 @@ export function MyTasksCalendarClient() {
                 </div>
                 <div className="flex flex-wrap gap-1">
                   {[
+                    ...(isNonWorkSelected ? [{ label: "0m", mins: 0 }] : []),
                     { label: "15m", mins: 15 },
                     { label: "30m", mins: 30 },
                     { label: "1h", mins: 60 },
@@ -1721,6 +1739,11 @@ export function MyTasksCalendarClient() {
                     );
                   })}
                 </div>
+                {isNonWorkSelected && (
+                  <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                    Non-work / Break task — actual effort can be 0m (or partial if you worked during the break).
+                  </p>
+                )}
                 {effortExceedsSlot && (
                   <p className="text-[11px] font-medium text-destructive">
                     Actual effort cannot exceed the {fmtDuration(slotSpan)} duration window.
@@ -1790,11 +1813,17 @@ export function MyTasksCalendarClient() {
             )}
 
             {/* 3-Level Work Classification */}
-            <EffortBreakdownEditor
-              value={breakdown}
-              totalMinutes={totalActual}
-              onChange={setBreakdown}
-            />
+            {isNonWorkSelected && totalActual === 0 ? (
+              <div className="rounded-md border border-dashed bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
+                Actual effort is <strong>0m</strong> — no work-hour split needed.
+              </div>
+            ) : (
+              <EffortBreakdownEditor
+                value={breakdown}
+                totalMinutes={totalActual}
+                onChange={setBreakdown}
+              />
+            )}
 
             {/* Work Note */}
             <div className="space-y-1">

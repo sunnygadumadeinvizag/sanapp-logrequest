@@ -372,8 +372,8 @@ export async function POST(request: NextRequest) {
   }
 
   const slotSpan = startMin !== null && endMin !== null ? endMin - startMin : null;
-  const actualMinutes = clampInt(body.actualMinutes ?? slotSpan, 1, 1440);
-  if (!actualMinutes) {
+  const actualMinutes = clampInt(body.actualMinutes ?? slotSpan, 0, 1440);
+  if (actualMinutes === null) {
     return NextResponse.json({ error: "actual_minutes_required" }, { status: 400 });
   }
   if (slotSpan !== null && actualMinutes > slotSpan) {
@@ -427,6 +427,9 @@ export async function POST(request: NextRequest) {
   const viewerIds = parseViewerIds(body.viewerIds, me.id);
 
   if (source === "REQUEST") {
+    if (actualMinutes < 1) {
+      return NextResponse.json({ error: "actual_minutes_required" }, { status: 400 });
+    }
     if (startMin === null || endMin === null) {
       return NextResponse.json({ error: "time_slot_required" }, { status: 400 });
     }
@@ -507,6 +510,9 @@ export async function POST(request: NextRequest) {
   if (!task) return NextResponse.json({ error: "task_not_found" }, { status: 404 });
   if (!(await canLogOnTask(task, me))) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  }
+  if (!task.excludeFromWorkHours && actualMinutes < 1) {
+    return NextResponse.json({ error: "actual_minutes_required" }, { status: 400 });
   }
 
   if (file) {
@@ -818,12 +824,17 @@ export async function PATCH(request: NextRequest) {
   }
 
   // source === "TASK"
-  const existing = await prisma.recurringTaskLog.findUnique({ where: { id } });
+  const existing = await prisma.recurringTaskLog.findUnique({
+    where: { id },
+    include: { task: { select: { excludeFromWorkHours: true } } },
+  });
   if (!existing) return NextResponse.json({ error: "not_found" }, { status: 404 });
   if (existing.userId !== me.id) return NextResponse.json({ error: "forbidden" }, { status: 403 });
 
-  const actualMinutes = clampInt(body.actualMinutes ?? existing.minutes, 1, 1440);
-  if (!actualMinutes) return NextResponse.json({ error: "actual_minutes_required" }, { status: 400 });
+  const actualMinutes = clampInt(body.actualMinutes ?? existing.minutes, 0, 1440);
+  if (actualMinutes === null || (!existing.task.excludeFromWorkHours && actualMinutes < 1)) {
+    return NextResponse.json({ error: "actual_minutes_required" }, { status: 400 });
+  }
   if (startMin !== null && endMin !== null && actualMinutes > endMin - startMin) {
     return NextResponse.json(
       { error: "effort_exceeds_slot_duration" },
