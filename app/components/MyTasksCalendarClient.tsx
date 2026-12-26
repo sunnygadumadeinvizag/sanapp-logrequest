@@ -388,7 +388,7 @@ export function MyTasksCalendarClient() {
   }, [data, colHeight]);
 
   const setActualFromMinutes = (mins: number) => {
-    const safe = Math.max(1, Math.min(1440, mins));
+    const safe = Math.max(0, Math.min(1440, mins));
     setActualHours(String(Math.floor(safe / 60)));
     setActualMins(String(safe % 60));
   };
