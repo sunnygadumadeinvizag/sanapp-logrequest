@@ -21,6 +21,8 @@ type HoursEntry = {
   note: string | null;
   number?: number | null;
   periodKey?: string | null;
+  parentTaskId?: string | null;
+  parentTaskTitle?: string | null;
 };
 
 type DayRow = {
@@ -50,10 +52,32 @@ type Summary = {
   activeDays: number;
   sessions: number;
   taskLogs: number;
-  availableTasks?: Array<{ id: string; title: string; excludeFromWorkHours: boolean }>;
+  availableTasks?: Array<{
+    id: string;
+    title: string;
+    excludeFromWorkHours: boolean;
+    parentTaskId?: string | null;
+    parentTaskTitle?: string | null;
+  }>;
   byDay: DayRow[];
   byRequest: Array<{ id: string; number: number; title: string; minutes: number; sessions: number }>;
-  byTask: Array<{ id: string; title: string; minutes: number; logs: number }>;
+  byTask: Array<{
+    id: string;
+    title: string;
+    minutes: number;
+    logs: number;
+    parentTaskId?: string | null;
+    parentTaskTitle?: string | null;
+  }>;
+  byMainTask?: Array<{
+    id: string;
+    title: string;
+    totalMinutes: number;
+    directMinutes: number;
+    subTaskMinutes: number;
+    logs: number;
+    subTasks: Array<{ id: string; title: string; minutes: number; logs: number }>;
+  }>;
   entries: HoursEntry[];
   canViewOthers?: boolean;
 };
@@ -268,6 +292,7 @@ export function HoursSummaryClient({
                 .filter((t) => !excludeTaskIds.includes(t.id))
                 .map((t) => (
                   <option key={t.id} value={t.id}>
+                    {t.parentTaskTitle ? `${t.parentTaskTitle} › ` : ""}
                     {t.title}
                     {t.excludeFromWorkHours ? " (Break)" : ""}
                   </option>
@@ -408,31 +433,102 @@ export function HoursSummaryClient({
             )}
           </div>
 
-          {/* Per-task */}
+          {/* Per-task (Main Task → Sub-task umbrella rollup) */}
           <div className="rounded-lg border bg-card">
-            <div className="border-b px-3 py-2 text-sm font-semibold">Hours by task</div>
-            {data.byTask.length === 0 ? (
-              <p className="p-4 text-sm text-muted-foreground">No completed task hours in this range.</p>
-            ) : (
-              <>
-                <div className="divide-y">
-                  {data.byTask.slice((taskPage - 1) * pageSize, taskPage * pageSize).map((t) => (
-                    <a
-                      key={t.id}
-                      href={apiPath(`/tasks/${t.id}`)}
-                      className="flex items-center justify-between gap-3 p-3 text-sm no-underline transition-colors hover:bg-muted/40 hover:no-underline"
-                    >
-                      <div className="min-w-0">
-                        <p className="truncate font-medium">{t.title}</p>
-                        <p className="text-xs text-muted-foreground">{t.logs} log{t.logs === 1 ? "" : "s"}</p>
+            <div className="border-b px-3 py-2 text-sm font-semibold">
+              Hours by task (main &amp; sub-task rollup)
+            </div>
+            {(() => {
+              const mainList = data.byMainTask ?? [];
+              if (mainList.length === 0 && data.byTask.length === 0) {
+                return (
+                  <p className="p-4 text-sm text-muted-foreground">
+                    No completed task hours in this range.
+                  </p>
+                );
+              }
+              if (mainList.length === 0) {
+                return (
+                  <>
+                    <div className="divide-y">
+                      {data.byTask.slice((taskPage - 1) * pageSize, taskPage * pageSize).map((t) => (
+                        <a
+                          key={t.id}
+                          href={apiPath(`/tasks/${t.id}`)}
+                          className="flex items-center justify-between gap-3 p-3 text-sm no-underline transition-colors hover:bg-muted/40 hover:no-underline"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate font-medium">{t.title}</p>
+                            <p className="text-xs text-muted-foreground">
+                              {t.logs} log{t.logs === 1 ? "" : "s"}
+                            </p>
+                          </div>
+                          <span className="shrink-0 font-semibold text-emerald-700">
+                            {fmtMin(t.minutes)}
+                          </span>
+                        </a>
+                      ))}
+                    </div>
+                    <PaginationBar total={data.byTask.length} page={taskPage} pageSize={pageSize} onPageChange={setTaskPage} />
+                  </>
+                );
+              }
+              return (
+                <>
+                  <div className="divide-y">
+                    {mainList.slice((taskPage - 1) * pageSize, taskPage * pageSize).map((m) => (
+                      <div key={m.id} className="bg-card">
+                        <a
+                          href={apiPath(`/tasks/${m.id}`)}
+                          className="flex items-center justify-between gap-3 p-3 text-sm no-underline transition-colors hover:bg-muted/40 hover:no-underline"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate font-semibold">{m.title}</p>
+                            <p className="text-xs text-muted-foreground">
+                              {m.subTasks.length > 0 ? (
+                                <>
+                                  {m.directMinutes > 0 ? `Direct: ${fmtMin(m.directMinutes)} · ` : ""}
+                                  {m.subTasks.length} sub-task{m.subTasks.length === 1 ? "" : "s"}:{" "}
+                                  {fmtMin(m.subTaskMinutes)} ({m.logs} log{m.logs === 1 ? "" : "s"})
+                                </>
+                              ) : (
+                                `${m.logs} log${m.logs === 1 ? "" : "s"}`
+                              )}
+                            </p>
+                          </div>
+                          <span className="shrink-0 font-semibold text-emerald-700">
+                            {fmtMin(m.totalMinutes)}
+                          </span>
+                        </a>
+                        {m.subTasks.length > 0 && (
+                          <div className="divide-y border-t bg-muted/15 pl-6">
+                            {m.subTasks.map((st) => (
+                              <a
+                                key={st.id}
+                                href={apiPath(`/tasks/${st.id}`)}
+                                className="flex items-center justify-between gap-3 px-3 py-2 text-xs no-underline transition-colors hover:bg-muted/40 hover:no-underline"
+                              >
+                                <div className="flex min-w-0 items-center gap-1.5">
+                                  <span className="text-muted-foreground">↳</span>
+                                  <span className="truncate font-medium">{st.title}</span>
+                                  <span className="text-muted-foreground">
+                                    ({st.logs} log{st.logs === 1 ? "" : "s"})
+                                  </span>
+                                </div>
+                                <span className="shrink-0 font-semibold text-emerald-700">
+                                  {fmtMin(st.minutes)}
+                                </span>
+                              </a>
+                            ))}
+                          </div>
+                        )}
                       </div>
-                      <span className="shrink-0 font-semibold text-emerald-700">{fmtMin(t.minutes)}</span>
-                    </a>
-                  ))}
-                </div>
-                <PaginationBar total={data.byTask.length} page={taskPage} pageSize={pageSize} onPageChange={setTaskPage} />
-              </>
-            )}
+                    ))}
+                  </div>
+                  <PaginationBar total={mainList.length} page={taskPage} pageSize={pageSize} onPageChange={setTaskPage} />
+                </>
+              );
+            })()}
           </div>
 
           {/* Day-by-day */}
@@ -498,7 +594,9 @@ export function HoursSummaryClient({
                         <span className="truncate">
                           {e.source === "REQUEST" && e.number
                             ? `REQ-${String(e.number).padStart(4, "0")} — `
-                            : ""}
+                            : e.parentTaskTitle
+                              ? `${e.parentTaskTitle} › `
+                              : ""}
                           {e.title}
                         </span>
                         <span className="text-xs text-muted-foreground">{e.date}</span>

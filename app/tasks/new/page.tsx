@@ -7,14 +7,35 @@ import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
 
-export default async function NewTaskPage() {
+export default async function NewTaskPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ parentId?: string }>;
+}) {
   const me = await currentUser();
   if (!me) notFound();
 
-  const users = await prisma.appUser.findMany({
-    orderBy: { name: "asc" },
-    select: { id: true, username: true, name: true, role: true },
-  });
+  const sp = await searchParams;
+  const [users, parentTasks] = await Promise.all([
+    prisma.appUser.findMany({
+      orderBy: { name: "asc" },
+      select: { id: true, username: true, name: true, role: true },
+    }),
+    prisma.recurringTask.findMany({
+      where: {
+        parentTaskId: null,
+        active: true,
+        OR: [{ userId: me.id }, { assignees: { some: { userId: me.id } } }],
+      },
+      orderBy: { title: "asc" },
+      select: { id: true, title: true },
+    }),
+  ]);
+
+  const requestedParentId = typeof sp.parentId === "string" ? sp.parentId.trim() : "";
+  const defaultParentId = parentTasks.some((p) => p.id === requestedParentId)
+    ? requestedParentId
+    : "";
 
   return (
     <AppShell
@@ -32,13 +53,20 @@ export default async function NewTaskPage() {
       <div className="mb-3">
         <Breadcrumb items={[{ label: "Dashboard", href: "/" }, { label: "My Tasks", href: "/tasks" }, { label: "New task" }]} />
       </div>
-      <h1 className="iipe-page-title">New Task</h1>
+      <h1 className="iipe-page-title">
+        {defaultParentId ? "New Sub-task" : "New Task"}
+      </h1>
       <p className="iipe-page-sub">
-        Create a daily, weekly, monthly, quarterly, half-yearly, yearly or one-time task. Assign it to
-        yourself, others, or both — everyone assigned can log time and comments.
+        Create a main task (e.g. ERP Work) or a sub-task under an existing main task (e.g. Subject registration changes).
+        Strict 2-level hierarchy: Main Task → Sub-task only.
       </p>
       <div className="mt-4 max-w-xl">
-        <NewTaskForm users={users} meId={me.id} />
+        <NewTaskForm
+          users={users}
+          meId={me.id}
+          parentTasks={parentTasks}
+          defaultParentId={defaultParentId}
+        />
       </div>
     </AppShell>
   );

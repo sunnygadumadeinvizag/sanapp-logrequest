@@ -323,6 +323,10 @@ model RecurringTask {
   reminderTime         String? // IST "HH:MM" — when the reminder is pushed; null = 09:00
   excludeFromWorkHours Boolean            @default(false) // true for break/non-work tasks like Lunch, Breakfast
   active               Boolean            @default(true)
+  // Strict 2-level hierarchy: Main Task (parentTaskId = null) → Sub-task (parentTaskId -> Main Task).
+  parentTaskId         String?
+  parentTask           RecurringTask?     @relation("TaskHierarchy", fields: [parentTaskId], references: [id], onDelete: SetNull)
+  subTasks             RecurringTask[]    @relation("TaskHierarchy")
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
   assignees       TaskAssignee[]
@@ -331,6 +335,7 @@ model RecurringTask {
   logs            RecurringTaskLog[]
   events          TaskLogEvent[]
   @@index([userId, active])
+  @@index([parentTaskId])
 }
 
 // Participants (other than the creator) who must log work against a task.

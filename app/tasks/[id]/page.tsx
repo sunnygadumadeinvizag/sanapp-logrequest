@@ -28,6 +28,20 @@ export default async function TaskDetailPage({ params }: Ctx) {
     where: { id },
     include: {
       user: { select: { id: true, username: true, name: true } },
+      parentTask: { select: { id: true, title: true } },
+      subTasks: {
+        orderBy: { createdAt: "asc" },
+        select: {
+          id: true,
+          title: true,
+          recurrence: true,
+          active: true,
+          logs: {
+            where: { status: "COMPLETED", minutes: { gt: 0 } },
+            select: { minutes: true },
+          },
+        },
+      },
       assignees: { include: { user: { select: { id: true, username: true, name: true } } } },
       viewers: { include: { user: { select: { id: true, username: true, name: true } } } },
       requesters: { include: { user: { select: { id: true, username: true, name: true } } } },
@@ -81,6 +95,16 @@ export default async function TaskDetailPage({ params }: Ctx) {
     reminderEnabled: task.reminderEnabled,
     reminderTime: task.reminderTime,
     active: task.active,
+    parentTaskId: task.parentTaskId ?? null,
+    parentTask: task.parentTask ? { id: task.parentTask.id, title: task.parentTask.title } : null,
+    subTasks: task.subTasks.map((st) => ({
+      id: st.id,
+      title: st.title,
+      recurrence: st.recurrence,
+      active: st.active,
+      totalMinutes: st.logs.reduce((s, l) => s + l.minutes, 0),
+      logCount: st.logs.length,
+    })),
     createdAt: task.createdAt.toISOString(),
     user: task.user,
     assignees: task.assignees.map((a) => a.user),
@@ -139,6 +163,9 @@ export default async function TaskDetailPage({ params }: Ctx) {
           items={[
             { label: "Dashboard", href: "/" },
             { label: "My Tasks", href: "/tasks" },
+            ...(task.parentTask
+              ? [{ label: task.parentTask.title, href: `/tasks/${task.parentTask.id}` }]
+              : []),
             { label: task.title },
           ]}
         />

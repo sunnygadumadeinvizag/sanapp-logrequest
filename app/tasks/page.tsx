@@ -32,6 +32,7 @@ export default async function TasksPage() {
     orderBy: { createdAt: "desc" },
     include: {
       user: { select: { id: true, username: true, name: true } },
+      parentTask: { select: { id: true, title: true } },
       assignees: { include: { user: { select: { id: true, username: true, name: true } } } },
       viewers: { include: { user: { select: { id: true, username: true, name: true } } } },
       requesters: { include: { user: { select: { id: true, username: true, name: true } } } },
@@ -69,6 +70,8 @@ export default async function TasksPage() {
       reminderTime: t.reminderTime,
       excludeFromWorkHours: t.excludeFromWorkHours,
       active: t.active,
+      parentTaskId: t.parentTaskId ?? null,
+      parentTask: t.parentTask ? { id: t.parentTask.id, title: t.parentTask.title } : null,
       createdAt: t.createdAt.toISOString(),
       user: t.user,
       assignees: t.assignees.map((a) => a.user),

@@ -69,6 +69,8 @@ type Task = {
   reminderTime?: string | null;
   excludeFromWorkHours?: boolean;
   active: boolean;
+  parentTaskId?: string | null;
+  parentTask?: { id: string; title: string } | null;
   createdAt: string;
   user?: Participant;
   assignees: Participant[];
@@ -171,6 +173,7 @@ export function TasksClient({
   const [editReminder, setEditReminder] = useState(true);
   const [editReminderTime, setEditReminderTime] = useState("09:00");
   const [editExcludeFromWorkHours, setEditExcludeFromWorkHours] = useState(false);
+  const [editParentTaskId, setEditParentTaskId] = useState("");
   const [editAssignees, setEditAssignees] = useState<string[]>([]);
   const [editViewers, setEditViewers] = useState<string[]>([]);
   const [editRequesters, setEditRequesters] = useState<string[]>([]);
@@ -306,6 +309,7 @@ export function TasksClient({
           reminderEnabled: editReminder,
           reminderTime: editReminder ? editReminderTime : null,
           excludeFromWorkHours: editExcludeFromWorkHours,
+          parentTaskId: editParentTaskId || null,
           assigneeIds: editAssignees,
           viewerIds: editViewers,
           requesterIds: editRequesters,
@@ -354,6 +358,7 @@ export function TasksClient({
     setEditReminder(t.reminderEnabled);
     setEditReminderTime(t.reminderTime ?? "09:00");
     setEditExcludeFromWorkHours(Boolean(t.excludeFromWorkHours));
+    setEditParentTaskId(t.parentTaskId ?? "");
     setEditAssignees(t.assignees.map((a) => a.id));
     setEditViewers((t.viewers ?? []).map((v) => v.id));
     setEditRequesters((t.requesters ?? []).map((r) => r.id));
@@ -361,6 +366,366 @@ export function TasksClient({
 
   const totalThisPeriod = tasks.reduce((s, t) => s + (t.currentLog?.minutes ?? 0), 0);
   const canEditSchedule = (t: Task) => t.isCreator;
+
+  // Group strict 2-level hierarchy: Main Task → Sub-tasks
+  const taskById = new Map(tasks.map((t) => [t.id, t]));
+  const subTasksByParent = new Map<string, Task[]>();
+  const topLevelTasks: Task[] = [];
+  for (const t of tasks) {
+    if (t.parentTaskId && taskById.has(t.parentTaskId)) {
+      const arr = subTasksByParent.get(t.parentTaskId) ?? [];
+      arr.push(t);
+      subTasksByParent.set(t.parentTaskId, arr);
+    } else {
+      topLevelTasks.push(t);
+    }
+  }
+  const eligibleEditParents = tasks.filter(
+    (t) => !t.parentTaskId && t.id !== editTarget?.id
+  );
+  const editTargetHasSubTasks = editTarget
+    ? (subTasksByParent.get(editTarget.id)?.length ?? 0) > 0
+    : false;
+
+  const taskMinutesSum = (t: Task) =>
+    t.logs.filter((l) => l.status === "COMPLETED").reduce((s, l) => s + l.minutes, 0);
+
+  const renderTaskCard = (t: Task, isNested = false) => {
+    const isOpenTask = t.recurrence === "OPEN" || t.recurrence === "ONE_TIME";
+    const status = t.currentLog?.status ?? "PENDING";
+    const expanded = expandedId === t.id;
+    const openEffortLogs = isOpenTask ? t.logs.filter((l) => l.status === "COMPLETED") : [];
+    const directTotalMinutes = taskMinutesSum(t);
+    const childSubs = !isNested ? subTasksByParent.get(t.id) ?? [] : [];
+    const subTasksTotalMinutes = childSubs.reduce((s, st) => s + taskMinutesSum(st), 0);
+    const umbrellaTotalMinutes = directTotalMinutes + subTasksTotalMinutes;
+    const currentPeriodLogs = t.logs.filter((l) => l.periodKey === t.currentPeriod);
+    const isOrphanSub = Boolean(t.parentTaskId && t.parentTask && !isNested);
+
+    return (
+      <div
+        key={t.id}
+        className={`rounded-lg border ${
+          isNested ? "bg-muted/20 p-3" : "bg-card p-4"
+        } ${t.active ? "" : "opacity-70"}`}
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              {isNested && (
+                <span className="text-xs font-medium text-muted-foreground">↳</span>
+              )}
+              {isOrphanSub && t.parentTask && (
+                <Badge variant="outline" className="text-[10px] font-medium">
+                  {t.parentTask.title} ›
+                </Badge>
+              )}
+              <p className={isNested ? "text-sm font-semibold" : "font-semibold"}>{t.title}</p>
+              <Badge variant="outline">{REC_LABELS[t.recurrence] ?? t.recurrence}</Badge>
+              {childSubs.length > 0 && (
+                <Badge variant="secondary" className="text-[10px]">
+                  {childSubs.length} sub-task{childSubs.length === 1 ? "" : "s"}
+                </Badge>
+              )}
+              {t.excludeFromWorkHours && (
+                <Badge variant="secondary" className="border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
+                  Non-work / Break
+                </Badge>
+              )}
+              {isOpenTask ? (
+                <>
+                  <Badge variant={t.active ? "default" : "secondary"}>
+                    {t.active ? "Open" : "Closed"}
+                  </Badge>
+                  <span className="text-xs text-muted-foreground">
+                    {childSubs.length > 0 ? (
+                      <>
+                        Umbrella: <strong className="text-foreground">{fmtMinutes(umbrellaTotalMinutes)}</strong>
+                        {" · "}direct {fmtMinutes(directTotalMinutes)}
+                      </>
+                    ) : (
+                      <>
+                        Total effort: {fmtMinutes(directTotalMinutes)} · {openEffortLogs.length}{" "}
+                        {openEffortLogs.length === 1 ? "entry" : "entries"}
+                      </>
+                    )}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Badge variant={STATUS_BADGE[status] ?? "outline"}>
+                    {STATUS_LABEL[status] ?? status}
+                  </Badge>
+                  {!t.active && <Badge variant="secondary">Paused</Badge>}
+                  {childSubs.length > 0 && (
+                    <span className="text-xs text-muted-foreground">
+                      Umbrella: <strong className="text-foreground">{fmtMinutes(umbrellaTotalMinutes)}</strong>
+                    </span>
+                  )}
+                  {t.currentLog?.minutes ? (
+                    <span className="text-xs text-muted-foreground">
+                      you: {t.currentLog.minutes} min
+                    </span>
+                  ) : null}
+                </>
+              )}
+              <a
+                href={apiPath(`/tasks/${t.id}`)}
+                className="text-xs font-medium text-primary hover:underline"
+              >
+                Detail
+              </a>
+              <a
+                href={apiPath(`/tasks/${t.id}/calendar`)}
+                className="text-xs font-medium text-primary hover:underline"
+              >
+                Calendar
+              </a>
+              <a
+                href={apiPath("/tasks/monitor")}
+                className="text-xs font-medium text-primary hover:underline"
+              >
+                Monitor
+              </a>
+            </div>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {t.scheduleText}
+              {t.currentPeriod ? ` · period ${t.currentPeriod}` : ""}
+              {t.reminderEnabled
+                ? ` · reminder at ${t.reminderTime ?? "09:00"} IST`
+                : " · reminders off"}
+            </p>
+            {t.description && (
+              <p className="mt-1 text-sm text-muted-foreground">{t.description}</p>
+            )}
+
+            {(t.participants?.length ?? 0) > 1 && (
+              <p className="mt-1.5 flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+                <Users className="h-3 w-3" />
+                {t.participants.map((p, i) => (
+                  <span key={p.id}>
+                    {i > 0 && ", "}
+                    <span className={p.id === meId ? "font-medium text-foreground" : ""}>
+                      {p.id === meId ? "You" : p.name}
+                    </span>
+                  </span>
+                ))}
+              </p>
+            )}
+
+            {currentPeriodLogs.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {currentPeriodLogs.map((l) => (
+                  <span
+                    key={l.id}
+                    className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs"
+                    title={l.note ?? undefined}
+                  >
+                    <span className="font-medium">
+                      {l.userId === meId ? "You" : l.user?.name ?? "—"}
+                    </span>
+                    <Badge variant={STATUS_BADGE[l.status] ?? "outline"} className="px-1 py-0 text-[10px]">
+                      {STATUS_LABEL[l.status] ?? l.status}
+                    </Badge>
+                    {l.status === "COMPLETED" && l.minutes > 0 && (
+                      <span className="text-muted-foreground">{l.minutes}m</span>
+                    )}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setExpandedId(expanded ? null : t.id)}
+              className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+              aria-expanded={expanded}
+            >
+              {expanded ? (
+                <ChevronDown className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronRight className="h-3.5 w-3.5" />
+              )}
+              <History className="h-3.5 w-3.5" />
+              History ({t.logs.length})
+            </button>
+
+            {expanded && (
+              <div className="mt-2 overflow-x-auto rounded-md border bg-card">
+                <table className="w-full min-w-[520px] text-left text-xs">
+                  <thead className="bg-muted/40 text-muted-foreground">
+                    <tr>
+                      <th className="px-2 py-1.5 font-medium">Period</th>
+                      <th className="px-2 py-1.5 font-medium">Who</th>
+                      <th className="px-2 py-1.5 font-medium">Status</th>
+                      <th className="px-2 py-1.5 font-medium">Time</th>
+                      <th className="px-2 py-1.5 font-medium">Logged</th>
+                      <th className="px-2 py-1.5 font-medium">Comment</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {t.logs.length === 0 && (
+                      <tr>
+                        <td colSpan={6} className="px-2 py-2 text-muted-foreground">
+                          No history yet.
+                        </td>
+                      </tr>
+                    )}
+                    {t.logs.map((l) => (
+                      <tr key={l.id} className="border-t">
+                        <td className="whitespace-nowrap px-2 py-1.5">{periodLabel(l.periodKey)}</td>
+                        <td className="whitespace-nowrap px-2 py-1.5">
+                          {l.userId === meId ? "You" : l.user?.name ?? "—"}
+                        </td>
+                        <td className="px-2 py-1.5">
+                          <Badge variant={STATUS_BADGE[l.status] ?? "outline"}>
+                            {STATUS_LABEL[l.status] ?? l.status}
+                          </Badge>
+                        </td>
+                        <td className="whitespace-nowrap px-2 py-1.5">
+                          {l.status === "COMPLETED" ? fmtMinutes(l.minutes) : "—"}
+                        </td>
+                        <td className="whitespace-nowrap px-2 py-1.5 text-muted-foreground">
+                          {l.loggedAt
+                            ? new Date(l.loggedAt).toLocaleString("en-IN", {
+                                day: "2-digit",
+                                month: "short",
+                                hour: "2-digit",
+                                minute: "2-digit",
+                                timeZone: "Asia/Kolkata",
+                              })
+                            : "—"}
+                        </td>
+                        <td className="max-w-[220px] px-2 py-1.5 text-muted-foreground">
+                          {l.note ?? "—"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          <div className="flex w-full flex-wrap items-center gap-1.5 sm:w-auto sm:shrink-0 sm:justify-end">
+            {!t.parentTaskId && !isNested && (
+              <a
+                href={apiPath(`/tasks/new?parentId=${t.id}`)}
+                className="inline-flex h-8 items-center rounded-md border bg-background px-2.5 text-xs font-medium text-primary transition-colors hover:bg-muted/50"
+                title="Add a sub-task under this main task"
+              >
+                + Sub-task
+              </a>
+            )}
+            {t.active && t.canLog !== false && isOpenTask && (
+              <>
+                <Button size="sm" onClick={() => openLog(t, false)} disabled={busyId === t.id}>
+                  <Clock className="mr-1 h-3 w-3" /> + Add effort
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => openLog(t, true)}
+                  disabled={busyId === t.id}
+                  title="Post a status comment for this day without logging hours"
+                >
+                  Comment
+                </Button>
+                {t.isCreator && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => toggleActive(t)}
+                    disabled={busyId === t.id}
+                    title="Close this user story / open task"
+                  >
+                    <CheckCircle2 className="mr-1 h-3 w-3" /> Close task
+                  </Button>
+                )}
+              </>
+            )}
+            {t.active && t.canLog !== false && !isOpenTask && (
+              <>
+                <Button size="sm" onClick={() => openLog(t, false)} disabled={busyId === t.id}>
+                  <Clock className="mr-1 h-3 w-3" /> Log time
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => openLog(t, true)}
+                  disabled={busyId === t.id}
+                  title="Post a status comment for this day without logging hours"
+                >
+                  Comment
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => openLog(t, false)}
+                  disabled={busyId === t.id}
+                  title="Log hours and mark this period done"
+                >
+                  <CheckCircle2 className="mr-1 h-3 w-3" /> Done
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => postLog(t, "SKIPPED")}
+                  disabled={busyId === t.id}
+                  title="Skip this period"
+                >
+                  <SkipForward className="mr-1 h-3 w-3" /> Skip
+                </Button>
+              </>
+            )}
+            {t.active && t.canLog !== false && !isOpenTask && (status === "COMPLETED" || status === "SKIPPED") && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => postLog(t, "PENDING")}
+                disabled={busyId === t.id}
+                title="Reopen this period for you"
+              >
+                Reopen
+              </Button>
+            )}
+            {!t.active && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => toggleActive(t)}
+                disabled={busyId === t.id}
+                title={isOpenTask ? "Reopen this task" : "Resume this task"}
+              >
+                {isOpenTask ? "Reopen task" : "Resume"}
+              </Button>
+            )}
+            {canEditSchedule(t) && (
+              <Button variant="ghost" size="sm" onClick={() => openEdit(t)} title="Edit task">
+                <Pencil className="h-3.5 w-3.5" />
+              </Button>
+            )}
+            {t.isCreator && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setRemoveTarget(t)}
+                title={t.active ? "Pause task" : "Delete task"}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </Button>
+            )}
+          </div>
+        </div>
+
+        {childSubs.length > 0 && (
+          <div className="mt-3 space-y-2 border-l-2 border-primary/25 pl-3">
+            {childSubs.map((st) => renderTaskCard(st, true))}
+          </div>
+        )}
+      </div>
+    );
+  };
 
   const showDay = ["MONTHLY", "QUARTERLY", "HALF_YEARLY", "YEARLY"].includes(editRecurrence);
   const MONTHS = [
@@ -394,298 +759,12 @@ export function TasksClient({
         </div>
       ) : (
         <div className="space-y-3">
-          {tasks.slice((page - 1) * pageSize, page * pageSize).map((t) => {
-            const isOpenTask = t.recurrence === "OPEN" || t.recurrence === "ONE_TIME";
-            const status = t.currentLog?.status ?? "PENDING";
-            const expanded = expandedId === t.id;
-            const openEffortLogs = isOpenTask ? t.logs.filter((l) => l.status === "COMPLETED") : [];
-            const openTotalMinutes = openEffortLogs.reduce((s, l) => s + l.minutes, 0);
-            // Current-period logs from every participant (for the team view).
-            const currentPeriodLogs = t.logs.filter((l) => l.periodKey === t.currentPeriod);
-            return (
-              <div
-                key={t.id}
-                className={`rounded-lg border bg-card p-4 ${t.active ? "" : "opacity-70"}`}
-              >
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="font-semibold">{t.title}</p>
-                      <Badge variant="outline">{REC_LABELS[t.recurrence] ?? t.recurrence}</Badge>
-                      {t.excludeFromWorkHours && (
-                        <Badge variant="secondary" className="border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
-                          Non-work / Break
-                        </Badge>
-                      )}
-                      {isOpenTask ? (
-                        <>
-                          <Badge variant={t.active ? "default" : "secondary"}>
-                            {t.active ? "Open" : "Closed"}
-                          </Badge>
-                          <span className="text-xs text-muted-foreground">
-                            Total effort: {fmtMinutes(openTotalMinutes)} · {openEffortLogs.length}{" "}
-                            {openEffortLogs.length === 1 ? "entry" : "entries"}
-                          </span>
-                        </>
-                      ) : (
-                        <>
-                          <Badge variant={STATUS_BADGE[status] ?? "outline"}>
-                            {STATUS_LABEL[status] ?? status}
-                          </Badge>
-                          {!t.active && <Badge variant="secondary">Paused</Badge>}
-                          {t.currentLog?.minutes ? (
-                            <span className="text-xs text-muted-foreground">
-                              you: {t.currentLog.minutes} min
-                            </span>
-                          ) : null}
-                        </>
-                      )}
-                      <a
-                        href={apiPath(`/tasks/${t.id}`)}
-                        className="text-xs font-medium text-primary hover:underline"
-                      >
-                        Detail
-                      </a>
-                      <a
-                        href={apiPath(`/tasks/${t.id}/calendar`)}
-                        className="text-xs font-medium text-primary hover:underline"
-                      >
-                        Calendar
-                      </a>
-                      <a
-                        href={apiPath("/tasks/monitor")}
-                        className="text-xs font-medium text-primary hover:underline"
-                      >
-                        Monitor
-                      </a>
-                    </div>
-                    <p className="mt-0.5 text-xs text-muted-foreground">
-                      {t.scheduleText}
-                      {t.currentPeriod ? ` · period ${t.currentPeriod}` : ""}
-                      {t.reminderEnabled
-                        ? ` · reminder at ${t.reminderTime ?? "09:00"} IST`
-                        : " · reminders off"}
-                    </p>
-                    {t.description && (
-                      <p className="mt-1 text-sm text-muted-foreground">{t.description}</p>
-                    )}
-
-                    {(t.participants?.length ?? 0) > 1 && (
-                      <p className="mt-1.5 flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
-                        <Users className="h-3 w-3" />
-                        {t.participants.map((p, i) => (
-                          <span key={p.id}>
-                            {i > 0 && ", "}
-                            <span className={p.id === meId ? "font-medium text-foreground" : ""}>
-                              {p.id === meId ? "You" : p.name}
-                            </span>
-                          </span>
-                        ))}
-                      </p>
-                    )}
-
-                    {/* Who has logged this period (team visibility). */}
-                    {currentPeriodLogs.length > 0 && (
-                      <div className="mt-2 flex flex-wrap gap-1.5">
-                        {currentPeriodLogs.map((l) => (
-                          <span
-                            key={l.id}
-                            className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs"
-                            title={l.note ?? undefined}
-                          >
-                            <span className="font-medium">
-                              {l.userId === meId ? "You" : l.user?.name ?? "—"}
-                            </span>
-                            <Badge variant={STATUS_BADGE[l.status] ?? "outline"} className="px-1 py-0 text-[10px]">
-                              {STATUS_LABEL[l.status] ?? l.status}
-                            </Badge>
-                            {l.status === "COMPLETED" && l.minutes > 0 && (
-                              <span className="text-muted-foreground">{l.minutes}m</span>
-                            )}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => setExpandedId(expanded ? null : t.id)}
-                      className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
-                      aria-expanded={expanded}
-                    >
-                      {expanded ? (
-                        <ChevronDown className="h-3.5 w-3.5" />
-                      ) : (
-                        <ChevronRight className="h-3.5 w-3.5" />
-                      )}
-                      <History className="h-3.5 w-3.5" />
-                      History ({t.logs.length})
-                    </button>
-
-                    {expanded && (
-                      <div className="mt-2 overflow-x-auto rounded-md border">
-                        <table className="w-full min-w-[520px] text-left text-xs">
-                          <thead className="bg-muted/40 text-muted-foreground">
-                            <tr>
-                              <th className="px-2 py-1.5 font-medium">Period</th>
-                              <th className="px-2 py-1.5 font-medium">Who</th>
-                              <th className="px-2 py-1.5 font-medium">Status</th>
-                              <th className="px-2 py-1.5 font-medium">Time</th>
-                              <th className="px-2 py-1.5 font-medium">Logged</th>
-                              <th className="px-2 py-1.5 font-medium">Comment</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {t.logs.length === 0 && (
-                              <tr>
-                                <td colSpan={6} className="px-2 py-2 text-muted-foreground">
-                                  No history yet.
-                                </td>
-                              </tr>
-                            )}
-                            {t.logs.map((l) => (
-                              <tr key={l.id} className="border-t">
-                                <td className="whitespace-nowrap px-2 py-1.5">{periodLabel(l.periodKey)}</td>
-                                <td className="whitespace-nowrap px-2 py-1.5">
-                                  {l.userId === meId ? "You" : l.user?.name ?? "—"}
-                                </td>
-                                <td className="px-2 py-1.5">
-                                  <Badge variant={STATUS_BADGE[l.status] ?? "outline"}>
-                                    {STATUS_LABEL[l.status] ?? l.status}
-                                  </Badge>
-                                </td>
-                                <td className="whitespace-nowrap px-2 py-1.5">
-                                  {l.status === "COMPLETED" ? fmtMinutes(l.minutes) : "—"}
-                                </td>
-                                <td className="whitespace-nowrap px-2 py-1.5 text-muted-foreground">
-                                  {l.loggedAt
-                                    ? new Date(l.loggedAt).toLocaleString("en-IN", {
-                                        day: "2-digit",
-                                        month: "short",
-                                        hour: "2-digit",
-                                        minute: "2-digit",
-                                        timeZone: "Asia/Kolkata",
-                                      })
-                                    : "—"}
-                                </td>
-                                <td className="max-w-[220px] px-2 py-1.5 text-muted-foreground">
-                                  {l.note ?? "—"}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="flex w-full flex-wrap items-center gap-1.5 sm:w-auto sm:shrink-0 sm:justify-end">
-                    {t.active && t.canLog !== false && isOpenTask && (
-                      <>
-                        <Button size="sm" onClick={() => openLog(t, false)} disabled={busyId === t.id}>
-                          <Clock className="mr-1 h-3 w-3" /> + Add effort
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => openLog(t, true)}
-                          disabled={busyId === t.id}
-                          title="Post a status comment for this day without logging hours"
-                        >
-                          Comment
-                        </Button>
-                        {t.isCreator && (
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            onClick={() => toggleActive(t)}
-                            disabled={busyId === t.id}
-                            title="Close this user story / open task"
-                          >
-                            <CheckCircle2 className="mr-1 h-3 w-3" /> Close task
-                          </Button>
-                        )}
-                      </>
-                    )}
-                    {t.active && t.canLog !== false && !isOpenTask && (
-                      <>
-                        <Button size="sm" onClick={() => openLog(t, false)} disabled={busyId === t.id}>
-                          <Clock className="mr-1 h-3 w-3" /> Log time
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => openLog(t, true)}
-                          disabled={busyId === t.id}
-                          title="Post a status comment for this day without logging hours"
-                        >
-                          Comment
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => openLog(t, false)}
-                          disabled={busyId === t.id}
-                          title="Log hours and mark this period done"
-                        >
-                          <CheckCircle2 className="mr-1 h-3 w-3" /> Done
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => postLog(t, "SKIPPED")}
-                          disabled={busyId === t.id}
-                          title="Skip this period"
-                        >
-                          <SkipForward className="mr-1 h-3 w-3" /> Skip
-                        </Button>
-                      </>
-                    )}
-                    {t.active && t.canLog !== false && !isOpenTask && (status === "COMPLETED" || status === "SKIPPED") && (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => postLog(t, "PENDING")}
-                        disabled={busyId === t.id}
-                        title="Reopen this period for you"
-                      >
-                        Reopen
-                      </Button>
-                    )}
-                    {!t.active && (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => toggleActive(t)}
-                        disabled={busyId === t.id}
-                        title={isOpenTask ? "Reopen this task" : "Resume this task"}
-                      >
-                        {isOpenTask ? "Reopen task" : "Resume"}
-                      </Button>
-                    )}
-                    {canEditSchedule(t) && (
-                      <Button variant="ghost" size="sm" onClick={() => openEdit(t)} title="Edit task">
-                        <Pencil className="h-3.5 w-3.5" />
-                      </Button>
-                    )}
-                    {t.isCreator && (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setRemoveTarget(t)}
-                        title={t.active ? "Pause task" : "Delete task"}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
-                    )}
-                  </div>
-                </div>
-              </div>
-            );
-          })}
+          {topLevelTasks.slice((page - 1) * pageSize, page * pageSize).map((t) =>
+            renderTaskCard(t, false)
+          )}
           <div className="rounded-lg border bg-card">
             <PaginationBar
-              total={tasks.length}
+              total={topLevelTasks.length}
               page={page}
               pageSize={pageSize}
               onPageChange={setPage}
@@ -860,6 +939,31 @@ export function TasksClient({
             <div className="space-y-2">
               <Label htmlFor="edit-title">Title</Label>
               <Input id="edit-title" value={editTitle} onChange={(e) => setEditTitle(e.target.value)} />
+            </div>
+            <div className="space-y-2">
+              <Label>Main task (optional — 2 levels max)</Label>
+              <Select
+                value={editParentTaskId || "__NONE__"}
+                onValueChange={(v) => setEditParentTaskId(v === "__NONE__" ? "" : v)}
+                disabled={editTargetHasSubTasks}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="None (Main task)" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__NONE__">None (Main task)</SelectItem>
+                  {eligibleEditParents.map((pt) => (
+                    <SelectItem key={pt.id} value={pt.id}>
+                      {pt.title}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {editTargetHasSubTasks && (
+                <p className="text-xs text-muted-foreground">
+                  This main task already has sub-tasks and cannot be nested under another task.
+                </p>
+              )}
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-2">

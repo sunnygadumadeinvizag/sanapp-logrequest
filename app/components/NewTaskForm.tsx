@@ -40,12 +40,17 @@ type UserOption = { id: string; username: string; name: string; role: string };
 export function NewTaskForm({
   users,
   meId,
+  parentTasks = [],
+  defaultParentId = "",
 }: {
   users: UserOption[];
   meId: string;
+  parentTasks?: { id: string; title: string }[];
+  defaultParentId?: string;
 }) {
   const router = useRouter();
   const [title, setTitle] = useState("");
+  const [parentTaskId, setParentTaskId] = useState(defaultParentId);
   const [description, setDescription] = useState("");
   const [recurrence, setRecurrence] = useState("OPEN");
   const [weekday, setWeekday] = useState("1");
@@ -138,6 +143,7 @@ export function NewTaskForm({
           reminderEnabled: reminder,
           reminderTime: reminder ? reminderTime : undefined,
           excludeFromWorkHours,
+          parentTaskId: parentTaskId || null,
         }),
       });
       const data = await res.json();
@@ -168,10 +174,37 @@ export function NewTaskForm({
         <Label htmlFor="title">Title *</Label>
         <Input
           id="title"
-          placeholder="e.g. Lab calibration, Server audit, Daily backup"
+          placeholder={
+            parentTaskId
+              ? "e.g. Subject registration changes, Configuration"
+              : "e.g. ERP Work, Lab calibration, Server audit"
+          }
           value={title}
           onChange={(e) => setTitle(e.target.value)}
         />
+      </div>
+
+      <div className="space-y-1.5">
+        <Label>Main task (optional — leave blank to create a Main task)</Label>
+        <Select
+          value={parentTaskId || "__NONE__"}
+          onValueChange={(v) => setParentTaskId(v === "__NONE__" ? "" : v)}
+        >
+          <SelectTrigger>
+            <SelectValue placeholder="None — create as Main task" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="__NONE__">None — create as Main task</SelectItem>
+            {parentTasks.map((pt) => (
+              <SelectItem key={pt.id} value={pt.id}>
+                {pt.title}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <p className="text-xs text-muted-foreground">
+          Two levels only: Main Task → Sub-task. Effort logged under a sub-task automatically rolls up to its main task totals in Reports &amp; Hours.
+        </p>
       </div>
 
       <div className="space-y-1.5">

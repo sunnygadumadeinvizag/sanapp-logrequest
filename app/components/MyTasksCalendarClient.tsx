@@ -86,6 +86,8 @@ type EffortEntry = {
   onHoliday: boolean;
   effortBreakdown?: EffortBreakdown;
   excludeFromWorkHours?: boolean;
+  parentTaskId?: string | null;
+  parentTaskTitle?: string | null;
   requestedByUser?: SimpleUser | null;
   viewers?: SimpleUser[];
   commentCount?: number;
@@ -109,6 +111,8 @@ type SelectableTask = {
   recurrence: string;
   recurrenceLabel: string;
   excludeFromWorkHours?: boolean;
+  parentTaskId?: string | null;
+  parentTaskTitle?: string | null;
 };
 
 type DayCalendarResp = {
@@ -325,6 +329,7 @@ export function MyTasksCalendarClient() {
   // Quick personal task creation inside dialog
   const [quickTaskOpen, setQuickTaskOpen] = useState(false);
   const [quickTaskTitle, setQuickTaskTitle] = useState("");
+  const [quickTaskParentId, setQuickTaskParentId] = useState("");
   const [quickTaskBusy, setQuickTaskBusy] = useState(false);
 
   // Delete confirmation
@@ -424,6 +429,7 @@ export function MyTasksCalendarClient() {
       setFormErr(null);
       setQuickTaskOpen(false);
       setQuickTaskTitle("");
+      setQuickTaskParentId("");
       setDialogOpen(true);
     },
     [date, data]
@@ -523,6 +529,7 @@ export function MyTasksCalendarClient() {
           title: quickTaskTitle.trim(),
           recurrence: "OPEN",
           reminderEnabled: false,
+          parentTaskId: quickTaskParentId || null,
         }),
       });
       const d = await res.json();
@@ -537,6 +544,7 @@ export function MyTasksCalendarClient() {
         setTargetId(createdId);
       }
       setQuickTaskTitle("");
+      setQuickTaskParentId("");
       setQuickTaskOpen(false);
     } finally {
       setQuickTaskBusy(false);
@@ -752,16 +760,32 @@ export function MyTasksCalendarClient() {
     [entries]
   );
 
-  const taskOptions = useMemo(
-    () =>
-      (data?.tasks ?? []).map((t) => ({
-        value: t.id,
-        label: t.title,
-        description: t.recurrenceLabel,
-        keywords: `${t.title} ${t.recurrenceLabel}`,
-      })),
+  const mainTaskOptions = useMemo(
+    () => (data?.tasks ?? []).filter((t) => !t.parentTaskId),
     [data?.tasks]
   );
+
+  const taskOptions = useMemo(() => {
+    const all = data?.tasks ?? [];
+    const mains = all.filter((t) => !t.parentTaskId);
+    const mainIds = new Set(mains.map((m) => m.id));
+    const ordered: SelectableTask[] = [];
+    for (const m of mains) {
+      ordered.push(m);
+      for (const s of all) {
+        if (s.parentTaskId === m.id) ordered.push(s);
+      }
+    }
+    for (const s of all) {
+      if (s.parentTaskId && !mainIds.has(s.parentTaskId)) ordered.push(s);
+    }
+    return ordered.map((t) => ({
+      value: t.id,
+      label: t.parentTaskTitle ? `${t.parentTaskTitle} › ${t.title}` : t.title,
+      description: t.parentTaskTitle ? `Sub-task · ${t.recurrenceLabel}` : `Main task · ${t.recurrenceLabel}`,
+      keywords: `${t.title} ${t.parentTaskTitle ?? ""} ${t.recurrenceLabel} ${t.excludeFromWorkHours ? "break" : ""}`,
+    }));
+  }, [data?.tasks]);
 
   const requestOptions = useMemo(
     () =>
@@ -1495,20 +1519,45 @@ export function MyTasksCalendarClient() {
                       </button>
                     </div>
                     {quickTaskOpen && (
-                      <div className="flex gap-2 rounded-md border bg-muted/30 p-2">
-                        <Input
-                          placeholder="e.g. PhD ERP Development"
-                          value={quickTaskTitle}
-                          onChange={(e) => setQuickTaskTitle(e.target.value)}
-                        />
-                        <Button
-                          type="button"
-                          size="sm"
-                          disabled={quickTaskBusy || !quickTaskTitle.trim()}
-                          onClick={handleQuickCreateTask}
-                        >
-                          {quickTaskBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Create"}
-                        </Button>
+                      <div className="space-y-2 rounded-md border bg-muted/30 p-2">
+                        <div className="flex gap-2">
+                          <Input
+                            placeholder={
+                              quickTaskParentId
+                                ? "Sub-task title (e.g. Subject registration changes)"
+                                : "e.g. ERP Work or PhD ERP Development"
+                            }
+                            value={quickTaskTitle}
+                            onChange={(e) => setQuickTaskTitle(e.target.value)}
+                          />
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={quickTaskBusy || !quickTaskTitle.trim()}
+                            onClick={handleQuickCreateTask}
+                          >
+                            {quickTaskBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Create"}
+                          </Button>
+                        </div>
+                        {mainTaskOptions.length > 0 && (
+                          <div className="flex items-center gap-2">
+                            <Label className="shrink-0 text-[11px] text-muted-foreground">
+                              Under main task (optional):
+                            </Label>
+                            <select
+                              className="h-8 flex-1 rounded-md border bg-background px-2 text-xs"
+                              value={quickTaskParentId}
+                              onChange={(e) => setQuickTaskParentId(e.target.value)}
+                            >
+                              <option value="">None — create as Main task</option>
+                              {mainTaskOptions.map((mt) => (
+                                <option key={mt.id} value={mt.id}>
+                                  {mt.title}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        )}
                       </div>
                     )}
                     <SearchableSelect

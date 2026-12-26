@@ -47,6 +47,48 @@ export async function PATCH(request: NextRequest, ctx: RouteCtx) {
     data.reminderTime = /^\d{2}:\d{2}$/.test(body.reminderTime) ? body.reminderTime : null;
   }
 
+  // Optional 2-level hierarchy update: Main Task → Sub-task only.
+  if (Object.prototype.hasOwnProperty.call(body, "parentTaskId")) {
+    const rawParentId =
+      body.parentTaskId === null || body.parentTaskId === undefined
+        ? ""
+        : String(body.parentTaskId).trim();
+    if (!rawParentId) {
+      data.parentTaskId = null;
+    } else {
+      if (rawParentId === id) {
+        return NextResponse.json({ error: "invalid_parent" }, { status: 400 });
+      }
+      const targetParent = await prisma.recurringTask.findUnique({
+        where: { id: rawParentId },
+        include: { assignees: { select: { userId: true } } },
+      });
+      if (!targetParent) {
+        return NextResponse.json({ error: "parent_not_found" }, { status: 404 });
+      }
+      if (targetParent.parentTaskId !== null) {
+        return NextResponse.json(
+          {
+            error: "max_two_levels",
+            detail: "Sub-tasks cannot have further sub-tasks (only 2 levels allowed).",
+          },
+          { status: 400 }
+        );
+      }
+      const subCount = await prisma.recurringTask.count({ where: { parentTaskId: id } });
+      if (subCount > 0) {
+        return NextResponse.json(
+          {
+            error: "has_subtasks",
+            detail: "Cannot make a main task with sub-tasks into a sub-task.",
+          },
+          { status: 400 }
+        );
+      }
+      data.parentTaskId = targetParent.id;
+    }
+  }
+
   // Schedule changes — recompute the fields for the (possibly new) recurrence.
   if (body.recurrence && RECURRENCES.includes(body.recurrence)) {
     const r = body.recurrence;
@@ -194,6 +236,7 @@ export async function PATCH(request: NextRequest, ctx: RouteCtx) {
       data,
       include: {
         user: { select: { id: true, username: true, name: true } },
+        parentTask: { select: { id: true, title: true } },
         assignees: { include: { user: { select: { id: true, username: true, name: true } } } },
         viewers: { include: { user: { select: { id: true, username: true, name: true } } } },
         requesters: { include: { user: { select: { id: true, username: true, name: true } } } },

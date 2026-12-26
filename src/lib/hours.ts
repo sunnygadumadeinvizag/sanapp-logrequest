@@ -36,7 +36,26 @@ export type HoursEntry = {
   status?: string | null;
   number?: number | null; // request number when source=REQUEST
   excludeFromWorkHours?: boolean;
+  parentTaskId?: string | null;
+  parentTaskTitle?: string | null;
   effortBreakdown?: EffortBreakdown;
+};
+
+export type MainTaskRollup = {
+  id: string;
+  title: string;
+  totalMinutes: number;
+  directMinutes: number;
+  subTaskMinutes: number;
+  logs: number;
+  excludeFromWorkHours?: boolean;
+  subTasks: Array<{
+    id: string;
+    title: string;
+    minutes: number;
+    logs: number;
+    excludeFromWorkHours?: boolean;
+  }>;
 };
 
 export type DayHours = {
@@ -66,10 +85,25 @@ export type PersonHoursSummary = {
   activeDays: number;
   sessions: number;
   taskLogs: number;
-  availableTasks: Array<{ id: string; title: string; excludeFromWorkHours: boolean }>;
+  availableTasks: Array<{
+    id: string;
+    title: string;
+    excludeFromWorkHours: boolean;
+    parentTaskId?: string | null;
+    parentTaskTitle?: string | null;
+  }>;
   byDay: DayHours[];
   byRequest: Array<{ id: string; number: number; title: string; minutes: number; sessions: number }>;
-  byTask: Array<{ id: string; title: string; minutes: number; logs: number; excludeFromWorkHours?: boolean }>;
+  byTask: Array<{
+    id: string;
+    title: string;
+    minutes: number;
+    logs: number;
+    excludeFromWorkHours?: boolean;
+    parentTaskId?: string | null;
+    parentTaskTitle?: string | null;
+  }>;
+  byMainTask: MainTaskRollup[];
   entries: HoursEntry[];
 };
 
@@ -133,17 +167,38 @@ export async function loadPersonHours(options: {
         ],
       },
       orderBy: { periodKey: "desc" },
-      include: { task: { select: { id: true, title: true, excludeFromWorkHours: true } } },
+      include: {
+        task: {
+          select: {
+            id: true,
+            title: true,
+            excludeFromWorkHours: true,
+            parentTaskId: true,
+            parentTask: { select: { id: true, title: true } },
+          },
+        },
+      },
     }),
   ]);
 
-  const availableTasksMap = new Map<string, { id: string; title: string; excludeFromWorkHours: boolean }>();
+  const availableTasksMap = new Map<
+    string,
+    {
+      id: string;
+      title: string;
+      excludeFromWorkHours: boolean;
+      parentTaskId?: string | null;
+      parentTaskTitle?: string | null;
+    }
+  >();
   for (const l of taskLogs) {
     if (!availableTasksMap.has(l.taskId)) {
       availableTasksMap.set(l.taskId, {
         id: l.taskId,
         title: l.task.title,
         excludeFromWorkHours: l.task.excludeFromWorkHours,
+        parentTaskId: l.task.parentTaskId ?? null,
+        parentTaskTitle: l.task.parentTask?.title ?? null,
       });
     }
   }
@@ -217,6 +272,8 @@ export async function loadPersonHours(options: {
       periodKey: l.periodKey,
       status: l.status,
       excludeFromWorkHours: isNonWork,
+      parentTaskId: l.task.parentTaskId ?? null,
+      parentTaskTitle: l.task.parentTask?.title ?? null,
       effortBreakdown: breakdown,
     });
   }
@@ -225,7 +282,19 @@ export async function loadPersonHours(options: {
 
   const byDayMap = new Map<string, DayHours>();
   const byReq = new Map<string, { id: string; number: number; title: string; minutes: number; sessions: number }>();
-  const byTask = new Map<string, { id: string; title: string; minutes: number; logs: number; excludeFromWorkHours?: boolean }>();
+  const byTask = new Map<
+    string,
+    {
+      id: string;
+      title: string;
+      minutes: number;
+      logs: number;
+      excludeFromWorkHours?: boolean;
+      parentTaskId?: string | null;
+      parentTaskTitle?: string | null;
+    }
+  >();
+  const byMainMap = new Map<string, MainTaskRollup>();
   const breakdownTotals = emptyBreakdownTotals();
 
   let requestMinutes = 0;
@@ -263,10 +332,47 @@ export async function loadPersonHours(options: {
         minutes: 0,
         logs: 0,
         excludeFromWorkHours: e.excludeFromWorkHours,
+        parentTaskId: e.parentTaskId ?? null,
+        parentTaskTitle: e.parentTaskTitle ?? null,
       };
       cur.minutes += e.minutes;
       cur.logs += 1;
       byTask.set(e.refId, cur);
+
+      const mainId = e.parentTaskId ?? e.refId;
+      const mainTitle = e.parentTaskTitle ?? e.title;
+      const main =
+        byMainMap.get(mainId) ?? {
+          id: mainId,
+          title: mainTitle,
+          totalMinutes: 0,
+          directMinutes: 0,
+          subTaskMinutes: 0,
+          logs: 0,
+          excludeFromWorkHours: e.parentTaskId ? false : e.excludeFromWorkHours,
+          subTasks: [],
+        };
+      main.totalMinutes += e.minutes;
+      main.logs += 1;
+      if (e.parentTaskId) {
+        main.subTaskMinutes += e.minutes;
+        let sub = main.subTasks.find((s) => s.id === e.refId);
+        if (!sub) {
+          sub = {
+            id: e.refId,
+            title: e.title,
+            minutes: 0,
+            logs: 0,
+            excludeFromWorkHours: e.excludeFromWorkHours,
+          };
+          main.subTasks.push(sub);
+        }
+        sub.minutes += e.minutes;
+        sub.logs += 1;
+      } else {
+        main.directMinutes += e.minutes;
+      }
+      byMainMap.set(mainId, main);
     }
     day.totalMinutes = day.requestMinutes + day.taskMinutes;
     day.entries.push(e);
@@ -299,6 +405,12 @@ export async function loadPersonHours(options: {
     byDay,
     byRequest: [...byReq.values()].sort((a, b) => b.minutes - a.minutes),
     byTask: [...byTask.values()].sort((a, b) => b.minutes - a.minutes),
+    byMainTask: [...byMainMap.values()]
+      .map((m) => ({
+        ...m,
+        subTasks: [...m.subTasks].sort((a, b) => b.minutes - a.minutes),
+      }))
+      .sort((a, b) => b.totalMinutes - a.totalMinutes),
     entries: entries.slice(0, options.limitEntries ?? 200),
   };
 }
@@ -370,7 +482,16 @@ export async function loadHoursCalendar(options: {
           },
         ],
       },
-      include: { task: { select: { id: true, title: true } } },
+      include: {
+        task: {
+          select: {
+            id: true,
+            title: true,
+            parentTaskId: true,
+            parentTask: { select: { id: true, title: true } },
+          },
+        },
+      },
     }),
   ]);
 
@@ -432,6 +553,8 @@ export async function loadHoursCalendar(options: {
       note: l.note,
       periodKey: l.periodKey,
       status: l.status,
+      parentTaskId: l.task.parentTaskId ?? null,
+      parentTaskTitle: l.task.parentTask?.title ?? null,
     });
   }
 

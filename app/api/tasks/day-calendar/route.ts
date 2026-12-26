@@ -146,7 +146,16 @@ export async function GET(request: NextRequest) {
       },
       orderBy: [{ startMin: "asc" }, { createdAt: "asc" }],
       include: {
-        task: { select: { id: true, title: true, recurrence: true, excludeFromWorkHours: true } },
+        task: {
+          select: {
+            id: true,
+            title: true,
+            recurrence: true,
+            excludeFromWorkHours: true,
+            parentTaskId: true,
+            parentTask: { select: { id: true, title: true } },
+          },
+        },
         attachments: { select: { id: true, name: true, size: true } },
         requestedByUser: { select: { id: true, username: true, name: true } },
         viewers: { include: { user: { select: { id: true, username: true, name: true } } } },
@@ -183,6 +192,8 @@ export async function GET(request: NextRequest) {
         title: true,
         recurrence: true,
         excludeFromWorkHours: true,
+        parentTaskId: true,
+        parentTask: { select: { id: true, title: true } },
       },
     }),
     prisma.appUser.findMany({
@@ -237,7 +248,11 @@ export async function GET(request: NextRequest) {
       source: "TASK" as const,
       targetId: l.taskId,
       title: l.task.title,
-      subtitle: recurrenceLabel(l.task.recurrence),
+      subtitle: l.task.parentTask
+        ? `${l.task.parentTask.title} · ${recurrenceLabel(l.task.recurrence)}`
+        : recurrenceLabel(l.task.recurrence),
+      parentTaskId: l.task.parentTaskId ?? null,
+      parentTaskTitle: l.task.parentTask?.title ?? null,
       status: l.status,
       date,
       startMin: l.startMin,
@@ -304,6 +319,8 @@ export async function GET(request: NextRequest) {
       recurrence: t.recurrence,
       recurrenceLabel: recurrenceLabel(t.recurrence),
       excludeFromWorkHours: t.excludeFromWorkHours,
+      parentTaskId: t.parentTaskId ?? null,
+      parentTaskTitle: t.parentTask?.title ?? null,
     })),
     users,
   });

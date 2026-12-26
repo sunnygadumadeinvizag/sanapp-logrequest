@@ -85,6 +85,9 @@ function serialize(t: any, meId: string) {
     reminderTime: reminderTimeOf(t),
     excludeFromWorkHours: Boolean(t.excludeFromWorkHours),
     active: t.active,
+    parentTaskId: t.parentTaskId ?? null,
+    parentTask: t.parentTask ? { id: t.parentTask.id, title: t.parentTask.title } : null,
+    subTaskCount: t._count?.subTasks ?? 0,
     createdAt: t.createdAt?.toISOString?.() ?? t.createdAt,
     updatedAt: t.updatedAt?.toISOString?.() ?? t.updatedAt,
     user: t.user ? { id: t.user.id, username: t.user.username, name: t.user.name } : undefined,
@@ -133,6 +136,7 @@ export async function GET() {
     orderBy: { createdAt: "desc" },
     include: {
       user: { select: { id: true, username: true, name: true } },
+      parentTask: { select: { id: true, title: true } },
       assignees: { include: { user: { select: { id: true, username: true, name: true } } } },
       viewers: { include: { user: { select: { id: true, username: true, name: true } } } },
       requesters: { include: { user: { select: { id: true, username: true, name: true } } } },
@@ -141,7 +145,7 @@ export async function GET() {
         take: 60,
         include: { user: { select: { id: true, username: true, name: true } } },
       },
-      _count: { select: { logs: true } },
+      _count: { select: { logs: true, subTasks: true } },
     },
   });
 
@@ -261,6 +265,36 @@ export async function POST(request: NextRequest) {
       ? body.reminderTime
       : null;
 
+  // Optional 2-level hierarchy: Main Task → Sub-task only.
+  const rawParentId = typeof body.parentTaskId === "string" ? body.parentTaskId.trim() : "";
+  let parentTaskId: string | null = null;
+  if (rawParentId) {
+    const parent = await prisma.recurringTask.findUnique({
+      where: { id: rawParentId },
+      include: { assignees: { select: { userId: true } } },
+    });
+    if (!parent) {
+      return NextResponse.json({ error: "parent_not_found" }, { status: 404 });
+    }
+    const canUseParent =
+      me.role === "ADMIN" ||
+      parent.userId === me.id ||
+      parent.assignees.some((a) => a.userId === me.id);
+    if (!canUseParent) {
+      return NextResponse.json({ error: "forbidden" }, { status: 403 });
+    }
+    if (parent.parentTaskId !== null) {
+      return NextResponse.json(
+        {
+          error: "max_two_levels",
+          detail: "Sub-tasks cannot have further sub-tasks (only 2 levels allowed).",
+        },
+        { status: 400 }
+      );
+    }
+    parentTaskId = parent.id;
+  }
+
   const schedule: TaskSchedule = {
     recurrence,
     weekday,
@@ -288,6 +322,7 @@ export async function POST(request: NextRequest) {
       reminderEnabled: body.reminderEnabled !== false,
       reminderTime,
       excludeFromWorkHours: body.excludeFromWorkHours === true,
+      parentTaskId,
       assignees: { create: assignees },
       viewers: { create: viewers },
       requesters: { create: requesters },
@@ -301,10 +336,12 @@ export async function POST(request: NextRequest) {
     },
     include: {
       user: { select: { id: true, username: true, name: true } },
+      parentTask: { select: { id: true, title: true } },
       assignees: { include: { user: { select: { id: true, username: true, name: true } } } },
       viewers: { include: { user: { select: { id: true, username: true, name: true } } } },
       requesters: { include: { user: { select: { id: true, username: true, name: true } } } },
       logs: { include: { user: { select: { id: true, username: true, name: true } } } },
+      _count: { select: { logs: true, subTasks: true } },
     },
   });
 

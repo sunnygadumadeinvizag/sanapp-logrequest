@@ -76,6 +76,15 @@ type AuditEvent = {
   createdAt: string;
 };
 
+type SubTaskSummary = {
+  id: string;
+  title: string;
+  recurrence: string;
+  active: boolean;
+  totalMinutes: number;
+  logCount: number;
+};
+
 type Task = {
   id: string;
   title: string;
@@ -85,6 +94,9 @@ type Task = {
   reminderEnabled: boolean;
   reminderTime?: string | null;
   active: boolean;
+  parentTaskId?: string | null;
+  parentTask?: { id: string; title: string } | null;
+  subTasks?: SubTaskSummary[];
   createdAt: string;
   user?: Participant;
   assignees: Participant[];
@@ -385,6 +397,20 @@ export function TaskDetailClient({ initialTask, meId }: { initialTask: Task; meI
       </div>
 
       <div className="rounded-lg border bg-card p-4">
+        {task.parentTask && (
+          <div className="mb-2 inline-flex flex-wrap items-center gap-1.5 rounded-md border bg-muted/40 px-2.5 py-1 text-xs">
+            <span className="text-muted-foreground">Under Main Task:</span>
+            <Link
+              href={`/tasks/${task.parentTask.id}`}
+              className="font-semibold text-primary hover:underline"
+            >
+              {task.parentTask.title}
+            </Link>
+            <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
+              Sub-task
+            </Badge>
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-2">
           <p className="text-lg font-semibold">{task.title}</p>
           <Badge variant="outline">{task.scheduleText}</Badge>
@@ -509,6 +535,90 @@ export function TaskDetailClient({ initialTask, meId }: { initialTask: Task; meI
           )}
         </div>
       </div>
+
+      {!task.parentTaskId && (
+        <div className="rounded-lg border bg-card p-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-semibold">Umbrella Summary &amp; Sub-tasks</h2>
+              <p className="text-xs text-muted-foreground">
+                Combined effort logged directly on this main task plus all its sub-tasks (2 levels max).
+              </p>
+            </div>
+            <a
+              href={apiPath(`/tasks/new?parentId=${task.id}`)}
+              className="iipe-btn !py-1.5 text-xs"
+            >
+              + Add sub-task
+            </a>
+          </div>
+          {(() => {
+            const directMins = task.logs
+              .filter((l) => l.status === "COMPLETED")
+              .reduce((s, l) => s + l.minutes, 0);
+            const subs = task.subTasks ?? [];
+            const subTotalMins = subs.reduce((s, st) => s + st.totalMinutes, 0);
+            const umbrellaMins = directMins + subTotalMins;
+            return (
+              <>
+                <div className="mt-3 grid gap-3 sm:grid-cols-3">
+                  <div className="rounded-md border bg-muted/20 p-3">
+                    <p className="text-[11px] text-muted-foreground">Total Umbrella Effort</p>
+                    <p className="mt-0.5 text-xl font-bold text-primary">
+                      {fmtMinutes(umbrellaMins)}
+                    </p>
+                  </div>
+                  <div className="rounded-md border bg-muted/20 p-3">
+                    <p className="text-[11px] text-muted-foreground">Direct on Main Task</p>
+                    <p className="mt-0.5 text-xl font-bold">{fmtMinutes(directMins)}</p>
+                  </div>
+                  <div className="rounded-md border bg-muted/20 p-3">
+                    <p className="text-[11px] text-muted-foreground">
+                      Sub-tasks ({subs.length})
+                    </p>
+                    <p className="mt-0.5 text-xl font-bold text-emerald-700">
+                      {fmtMinutes(subTotalMins)}
+                    </p>
+                  </div>
+                </div>
+                {subs.length > 0 ? (
+                  <div className="mt-3 divide-y rounded-md border">
+                    {subs.map((st) => (
+                      <a
+                        key={st.id}
+                        href={apiPath(`/tasks/${st.id}`)}
+                        className="flex items-center justify-between gap-3 px-3 py-2 text-sm no-underline transition-colors hover:bg-muted/40 hover:no-underline"
+                      >
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span className="text-muted-foreground">↳</span>
+                          <span className="truncate font-medium">{st.title}</span>
+                          {!st.active && (
+                            <Badge variant="secondary" className="text-[10px]">
+                              Closed
+                            </Badge>
+                          )}
+                        </div>
+                        <div className="shrink-0 text-right">
+                          <span className="font-semibold text-emerald-700">
+                            {fmtMinutes(st.totalMinutes)}
+                          </span>
+                          <span className="ml-2 text-xs text-muted-foreground">
+                            {st.logCount} {st.logCount === 1 ? "log" : "logs"}
+                          </span>
+                        </div>
+                      </a>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="mt-3 text-xs text-muted-foreground">
+                    No sub-tasks yet. Add one like &ldquo;Subject registration changes&rdquo; or &ldquo;Configuration&rdquo; to track effort separately under this main task.
+                  </p>
+                )}
+              </>
+            );
+          })()}
+        </div>
+      )}
 
       {stats && (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

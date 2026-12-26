@@ -135,10 +135,31 @@ export async function GET(request: NextRequest) {
     ["Timing — Beyond Office Hours", data.breakdown.beyondHours],
   ];
 
+  const byMainTaskRows: (string | number)[][] = [
+    ["Main Task", "Sub-task", "Minutes", "Formatted Time", "Logs"],
+  ];
+  for (const m of data.byMainTask) {
+    const fmtM = (mins: number) => {
+      const h = Math.floor(mins / 60);
+      const min = mins % 60;
+      if (h && min) return `${h}h ${min}m`;
+      if (h) return `${h}h`;
+      return `${min}m`;
+    };
+    byMainTaskRows.push([m.title, "(Total Umbrella)", m.totalMinutes, fmtM(m.totalMinutes), m.logs]);
+    if (m.directMinutes > 0 && m.subTasks.length > 0) {
+      byMainTaskRows.push([m.title, "(Direct)", m.directMinutes, fmtM(m.directMinutes), ""]);
+    }
+    for (const st of m.subTasks) {
+      byMainTaskRows.push([m.title, st.title, st.minutes, fmtM(st.minutes), st.logs]);
+    }
+  }
+
   const detailRows = [
     [
       "Date (IST)",
       "Source",
+      "Main Task",
       "Task / Request",
       "Duration Slot (IST)",
       "Actual Effort (min)",
@@ -162,6 +183,7 @@ export async function GET(request: NextRequest) {
       return [
         e.date,
         e.source === "REQUEST" ? `REQ-${e.number ?? ""}` : "TASK",
+        e.source === "TASK" ? (e.parentTaskTitle ?? e.title) : "",
         e.title,
         fmtSlot(e.startMin, e.endMin),
         e.minutes,
@@ -181,6 +203,7 @@ export async function GET(request: NextRequest) {
   ];
 
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(summaryRows), "Summary");
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(byMainTaskRows), "By Main & Sub-task");
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(detailRows), "Detailed Entries");
 
   const buf = XLSX.write(wb, { type: "buffer", bookType: "xlsx" });
