@@ -1479,7 +1479,7 @@ export function MyTasksCalendarClient() {
 
       {/* Log / Edit Effort Dialog */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+        <DialogContent className="w-[96vw] max-h-[92vh] overflow-y-auto overflow-x-hidden sm:max-w-4xl">
           <DialogHeader>
             <DialogTitle>{editingEntry ? "Edit Effort Entry" : "Log Effort"}</DialogTitle>
             <DialogDescription>
@@ -1488,9 +1488,9 @@ export function MyTasksCalendarClient() {
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-4 py-1">
+          <div className="min-w-0 space-y-4 py-1">
             {!editingEntry ? (
-              <div className="space-y-3">
+              <div className="min-w-0 space-y-3">
                 <div className="grid grid-cols-2 gap-2 rounded-md border bg-muted/30 p-1">
                   <button
                     type="button"
@@ -1627,8 +1627,8 @@ export function MyTasksCalendarClient() {
             )}
 
             {/* Side-by-side Duration (Time Window) vs Actual Effort */}
-            <div className="grid gap-3 rounded-lg border bg-muted/15 p-3 sm:grid-cols-2">
-              <div className="space-y-2">
+            <div className="grid min-w-0 gap-3 rounded-lg border bg-muted/15 p-3 sm:grid-cols-2">
+              <div className="min-w-0 space-y-2">
                 <div className="flex items-center justify-between">
                   <Label className="text-xs font-semibold">Time Window (Duration)</Label>
                   <Badge variant="outline" className="font-mono text-[10px]">
@@ -1670,7 +1670,7 @@ export function MyTasksCalendarClient() {
                 </div>
               </div>
 
-              <div className="space-y-2 sm:border-l sm:pl-3">
+              <div className="min-w-0 space-y-2 sm:border-l sm:pl-3">
                 <div className="flex items-center justify-between">
                   <Label className="text-xs font-semibold">Actual Effort</Label>
                   <span
@@ -1753,8 +1753,8 @@ export function MyTasksCalendarClient() {
             </div>
 
             {/* Requested By & Viewers */}
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1">
+            <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+              <div className="min-w-0 space-y-1">
                 <Label className="flex items-center gap-1 text-xs font-medium">
                   <UserCheck className="h-3.5 w-3.5 text-muted-foreground" /> Requested By (optional)
                 </Label>
@@ -1769,7 +1769,7 @@ export function MyTasksCalendarClient() {
                 />
               </div>
 
-              <div className="space-y-1">
+              <div className="min-w-0 space-y-1">
                 <Label className="flex items-center gap-1 text-xs font-medium">
                   <Eye className="h-3.5 w-3.5 text-muted-foreground" /> Viewers (optional)
                 </Label>
