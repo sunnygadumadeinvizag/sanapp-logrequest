@@ -51,18 +51,15 @@ export default async function HoursPage({
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <a href={apiPath("/hours/calendar")} className="iipe-btn">
-            Calendar
-          </a>
           <a
             href={apiPath(`/hours/calendar?view=effort${target !== me.id ? `&user=${target}` : ""}`)}
-            className="iipe-btn secondary"
+            className="iipe-btn"
           >
-            View Effort by Calendar
+            Effort Calendar
           </a>
           {canViewOthers && (
-            <a href={apiPath("/admin/hours")} className="iipe-btn">
-              Hours oversight
+            <a href={apiPath("/admin/hours")} className="iipe-btn secondary">
+              Team Hours
             </a>
           )}
         </div>

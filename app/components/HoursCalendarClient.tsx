@@ -184,7 +184,7 @@ export function HoursCalendarClient({
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              <BarChart3 className="h-3.5 w-3.5" /> View Effort by Calendar
+              <BarChart3 className="h-3.5 w-3.5" /> Stacked Effort Bars
             </button>
           </div>
           {canViewOthers && people.length > 0 && (

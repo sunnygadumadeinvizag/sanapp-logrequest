@@ -27,13 +27,13 @@ export default async function AdminHoursPage() {
         <Breadcrumb
           items={[
             { label: "App Admin Console", href: "/admin" },
-            { label: "Hours Oversight" },
+            { label: "Team Hours" },
           ]}
         />
       </div>
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="iipe-page-title">Hours Oversight</h1>
+          <h1 className="iipe-page-title">Team Hours</h1>
           <p className="iipe-page-sub">
             Hours spent per person — request tickets and completed tasks combined. Open a person for detail and calendar.
           </p>

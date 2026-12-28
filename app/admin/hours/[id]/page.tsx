@@ -43,7 +43,7 @@ export default async function AdminPersonHoursPage({ params }: Ctx) {
         <Breadcrumb
           items={[
             { label: "App Admin Console", href: "/admin" },
-            { label: "Hours Oversight", href: "/admin/hours" },
+            { label: "Team Hours", href: "/admin/hours" },
             { label: person.name },
           ]}
         />

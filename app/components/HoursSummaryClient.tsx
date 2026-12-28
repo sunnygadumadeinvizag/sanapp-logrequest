@@ -8,7 +8,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { DatePicker } from "./DatePicker";
 import { PaginationBar } from "./PaginationBar";
-import { Loader2, Ticket, ListTodo, CalendarDays, RefreshCw, Download, X } from "lucide-react";
+import { Loader2, Ticket, ListTodo, RefreshCw, Download, X } from "lucide-react";
 import type { BreakdownTotals } from "@/lib/effort-breakdown";
 
 type HoursEntry = {
@@ -216,14 +216,6 @@ export function HoursSummaryClient({
           className="inline-flex h-8 items-center rounded-md border bg-background px-3 text-xs font-medium hover:bg-muted"
         >
           <Download className="mr-1 h-3.5 w-3.5" /> Export Excel
-        </a>
-        <a
-          href={apiPath(
-            `/hours/calendar${userId !== meId ? `?user=${userId}` : ""}`
-          )}
-          className="iipe-btn !py-1.5 text-xs"
-        >
-          <CalendarDays className="mr-1 inline h-3.5 w-3.5" /> Calendar
         </a>
       </div>
 

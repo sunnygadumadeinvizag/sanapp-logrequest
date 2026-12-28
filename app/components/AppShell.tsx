@@ -132,7 +132,7 @@ export async function AppShell({
   });
   if (isPoc) {
     baseItems.push({
-      label: "Hours Oversight",
+      label: "Team Hours",
       href: "/admin/hours",
     });
   }
