@@ -150,6 +150,8 @@ export async function GET(request: NextRequest) {
           select: {
             id: true,
             title: true,
+            userId: true,
+            active: true,
             recurrence: true,
             excludeFromWorkHours: true,
             parentTaskId: true,
@@ -190,6 +192,7 @@ export async function GET(request: NextRequest) {
       select: {
         id: true,
         title: true,
+        userId: true,
         recurrence: true,
         excludeFromWorkHours: true,
         parentTaskId: true,
@@ -271,6 +274,9 @@ export async function GET(request: NextRequest) {
         l.endMin
       ),
       excludeFromWorkHours: l.task.excludeFromWorkHours,
+      taskRecurrence: l.task.recurrence,
+      taskIsCreator: l.task.userId === me.id,
+      taskActive: l.task.active,
       requestedByUser: l.requestedByUser,
       viewers: l.viewers.map((v) => v.user),
       commentCount: l._count.comments,
@@ -319,6 +325,7 @@ export async function GET(request: NextRequest) {
       recurrence: t.recurrence,
       recurrenceLabel: recurrenceLabel(t.recurrence),
       excludeFromWorkHours: t.excludeFromWorkHours,
+      isCreator: t.userId === me.id,
       parentTaskId: t.parentTaskId ?? null,
       parentTaskTitle: t.parentTask?.title ?? null,
     })),
@@ -648,6 +655,27 @@ export async function POST(request: NextRequest) {
     status: "COMPLETED",
   });
 
+  const closeTask = asBool(body.closeTask, false);
+  let taskClosed = false;
+  if (
+    closeTask &&
+    (task.recurrence === "OPEN" || task.recurrence === "ONE_TIME") &&
+    (task.userId === me.id || me.role === "ADMIN") &&
+    task.active
+  ) {
+    await prisma.recurringTask.update({
+      where: { id: task.id },
+      data: { active: false },
+    });
+    await logTaskEvent({
+      taskId: task.id,
+      userId: me.id,
+      type: "TASK_UPDATED",
+      message: `Closed task "${task.title}" after logging effort`,
+    });
+    taskClosed = true;
+  }
+
   void resolveEffortAudience("TASK", log.id)
     .then(({ audienceIds }) =>
       notifyEffortLogged({
@@ -665,7 +693,7 @@ export async function POST(request: NextRequest) {
     )
     .catch((e) => console.error("notifyEffortLogged (TASK) failed:", e));
 
-  return NextResponse.json({ id: log.id, source: "TASK" }, { status: 201 });
+  return NextResponse.json({ id: log.id, source: "TASK", taskClosed }, { status: 201 });
 }
 
 /**
@@ -826,7 +854,18 @@ export async function PATCH(request: NextRequest) {
   // source === "TASK"
   const existing = await prisma.recurringTaskLog.findUnique({
     where: { id },
-    include: { task: { select: { excludeFromWorkHours: true } } },
+    include: {
+      task: {
+        select: {
+          id: true,
+          title: true,
+          userId: true,
+          recurrence: true,
+          active: true,
+          excludeFromWorkHours: true,
+        },
+      },
+    },
   });
   if (!existing) return NextResponse.json({ error: "not_found" }, { status: 404 });
   if (existing.userId !== me.id) return NextResponse.json({ error: "forbidden" }, { status: 403 });
@@ -891,7 +930,28 @@ export async function PATCH(request: NextRequest) {
     status: "COMPLETED",
   });
 
-  return NextResponse.json({ ok: true });
+  const closeTask = asBool(body.closeTask, false);
+  let taskClosed = false;
+  if (
+    closeTask &&
+    (existing.task.recurrence === "OPEN" || existing.task.recurrence === "ONE_TIME") &&
+    (existing.task.userId === me.id || me.role === "ADMIN") &&
+    existing.task.active
+  ) {
+    await prisma.recurringTask.update({
+      where: { id: existing.taskId },
+      data: { active: false },
+    });
+    await logTaskEvent({
+      taskId: existing.taskId,
+      userId: me.id,
+      type: "TASK_UPDATED",
+      message: `Closed task "${existing.task.title}" after updating effort`,
+    });
+    taskClosed = true;
+  }
+
+  return NextResponse.json({ ok: true, taskClosed });
 }
 
 /**

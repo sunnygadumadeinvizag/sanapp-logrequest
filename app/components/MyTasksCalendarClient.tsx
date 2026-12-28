@@ -86,6 +86,9 @@ type EffortEntry = {
   onHoliday: boolean;
   effortBreakdown?: EffortBreakdown;
   excludeFromWorkHours?: boolean;
+  taskRecurrence?: string;
+  taskIsCreator?: boolean;
+  taskActive?: boolean;
   parentTaskId?: string | null;
   parentTaskTitle?: string | null;
   requestedByUser?: SimpleUser | null;
@@ -111,6 +114,7 @@ type SelectableTask = {
   recurrence: string;
   recurrenceLabel: string;
   excludeFromWorkHours?: boolean;
+  isCreator?: boolean;
   parentTaskId?: string | null;
   parentTaskTitle?: string | null;
 };
@@ -331,6 +335,7 @@ export function MyTasksCalendarClient() {
   const [quickTaskTitle, setQuickTaskTitle] = useState("");
   const [quickTaskParentId, setQuickTaskParentId] = useState("");
   const [quickTaskBusy, setQuickTaskBusy] = useState(false);
+  const [closeTaskAfterSave, setCloseTaskAfterSave] = useState(false);
 
   // Delete confirmation
   const [deleteTarget, setDeleteTarget] = useState<EffortEntry | null>(null);
@@ -430,6 +435,7 @@ export function MyTasksCalendarClient() {
       setQuickTaskOpen(false);
       setQuickTaskTitle("");
       setQuickTaskParentId("");
+      setCloseTaskAfterSave(false);
       setDialogOpen(true);
     },
     [date, data]
@@ -462,6 +468,7 @@ export function MyTasksCalendarClient() {
     setFile(null);
     setFormErr(null);
     setQuickTaskOpen(false);
+    setCloseTaskAfterSave(false);
     setDialogOpen(true);
   };
 
@@ -556,6 +563,14 @@ export function MyTasksCalendarClient() {
   const isNonWorkSelected = editingEntry
     ? Boolean(editingEntry.excludeFromWorkHours)
     : Boolean(selectedTaskObj?.excludeFromWorkHours);
+  const canCloseSelectedTask = editingEntry
+    ? editingEntry.source === "TASK" &&
+      Boolean(editingEntry.taskIsCreator) &&
+      editingEntry.taskActive !== false &&
+      (editingEntry.taskRecurrence === "OPEN" || editingEntry.taskRecurrence === "ONE_TIME")
+    : source === "TASK" &&
+      Boolean(selectedTaskObj?.isCreator) &&
+      (selectedTaskObj?.recurrence === "OPEN" || selectedTaskObj?.recurrence === "ONE_TIME");
 
   const slotSpan = Math.max(0, endMin - startMin);
   const totalActual = (Number(actualHours) || 0) * 60 + (Number(actualMins) || 0);
@@ -677,6 +692,7 @@ export function MyTasksCalendarClient() {
             effortBreakdown: breakdown,
             requestedByUserId: requestedByUserId || null,
             viewerIds: selectedViewerIds,
+            closeTask: canCloseSelectedTask && closeTaskAfterSave,
           }),
         });
       } else if (source === "TASK" && file) {
@@ -695,6 +711,7 @@ export function MyTasksCalendarClient() {
         fd.set("effortBreakdown", JSON.stringify(breakdown));
         if (requestedByUserId) fd.set("requestedByUserId", requestedByUserId);
         if (selectedViewerIds.length > 0) fd.set("viewerIds", JSON.stringify(selectedViewerIds));
+        if (canCloseSelectedTask && closeTaskAfterSave) fd.set("closeTask", "true");
         fd.set("file", file);
         res = await fetch(apiPath("/api/tasks/day-calendar"), { method: "POST", body: fd });
       } else {
@@ -718,6 +735,7 @@ export function MyTasksCalendarClient() {
             effortBreakdown: breakdown,
             requestedByUserId: requestedByUserId || null,
             viewerIds: selectedViewerIds,
+            closeTask: canCloseSelectedTask && closeTaskAfterSave,
           }),
         });
       }
@@ -1835,6 +1853,25 @@ export function MyTasksCalendarClient() {
                 onChange={(e) => setNote(e.target.value)}
               />
             </div>
+
+            {/* Close task in the same step (Open / One-time tasks created by you) */}
+            {canCloseSelectedTask && (
+              <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border bg-muted/20 p-3 text-xs">
+                <Checkbox
+                  checked={closeTaskAfterSave}
+                  onCheckedChange={(v) => setCloseTaskAfterSave(v === true)}
+                  className="mt-0.5"
+                />
+                <span>
+                  <span className="block font-semibold text-foreground">
+                    Close this task after saving effort
+                  </span>
+                  <span className="text-muted-foreground">
+                    Marks this task as closed so it won&apos;t clutter your active task list. All hours stay saved and you can reopen it anytime from Tasks List.
+                  </span>
+                </span>
+              </label>
+            )}
 
             {/* Compact Optional Extras */}
             {source === "REQUEST" ? (
