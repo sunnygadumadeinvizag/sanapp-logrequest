@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { DatePicker } from "./DatePicker";
 import { PaginationBar } from "./PaginationBar";
+import { QuickLogEffortDialog } from "./QuickLogEffortDialog";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -31,6 +32,7 @@ import {
   ChevronDown,
   ChevronRight,
   History,
+  Search,
   Users,
 } from "lucide-react";
 
@@ -66,6 +68,7 @@ type Task = {
   parentTaskId?: string | null;
   parentTask?: { id: string; title: string } | null;
   createdAt: string;
+  updatedAt?: string;
   user?: Participant;
   assignees: Participant[];
   viewers?: Participant[];
@@ -145,8 +148,14 @@ export function TasksClient({
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [filterKind, setFilterKind] = useState("ALL");
+  const [sortBy, setSortBy] = useState("RECENTLY_ADDED");
 
-  // Log dialog state
+  // Unified Log Effort dialog state
+  const [effortModalTask, setEffortModalTask] = useState<Task | null>(null);
+
+  // Comment-only log dialog state
   const [logTarget, setLogTarget] = useState<Task | null>(null);
   const [logMinutes, setLogMinutes] = useState("30");
   const [logNote, setLogNote] = useState("");
@@ -361,6 +370,66 @@ export function TasksClient({
   const totalThisPeriod = tasks.reduce((s, t) => s + (t.currentLog?.minutes ?? 0), 0);
   const canEditSchedule = (t: Task) => t.isCreator;
 
+  const lastActivityMs = (t: Task): number => {
+    const upd = t.updatedAt ? new Date(t.updatedAt).getTime() : 0;
+    const crt = t.createdAt ? new Date(t.createdAt).getTime() : 0;
+    let latestLog = 0;
+    for (const l of t.logs) {
+      const ts = l.loggedAt ? new Date(l.loggedAt).getTime() : 0;
+      if (ts > latestLog) latestLog = ts;
+    }
+    return Math.max(upd, crt, latestLog);
+  };
+
+  const sortTasks = (list: Task[]): Task[] => {
+    const copy = [...list];
+    if (sortBy === "RECENTLY_UPDATED") {
+      copy.sort((a, b) => lastActivityMs(b) - lastActivityMs(a));
+    } else if (sortBy === "TITLE_ASC") {
+      copy.sort((a, b) => a.title.localeCompare(b.title));
+    } else {
+      copy.sort(
+        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+      );
+    }
+    return copy;
+  };
+
+  const matchesFilterAndSearch = (t: Task): boolean => {
+    const RECURRING = ["DAILY", "WEEKLY", "MONTHLY", "QUARTERLY", "HALF_YEARLY", "YEARLY"];
+    if (filterKind === "RECURRING_ALL" && !RECURRING.includes(t.recurrence)) return false;
+    if (filterKind === "DAILY" && t.recurrence !== "DAILY") return false;
+    if (filterKind === "WEEKLY" && t.recurrence !== "WEEKLY") return false;
+    if (filterKind === "MONTHLY" && t.recurrence !== "MONTHLY") return false;
+    if (
+      filterKind === "OTHER_RECURRING" &&
+      !["QUARTERLY", "HALF_YEARLY", "YEARLY"].includes(t.recurrence)
+    )
+      return false;
+    if (filterKind === "DUE_DATE" && !t.specificDate) return false;
+    if (
+      filterKind === "OPEN_NO_DUE" &&
+      !((t.recurrence === "OPEN" || t.recurrence === "ONE_TIME") && !t.specificDate)
+    )
+      return false;
+
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return true;
+    const hay = [
+      t.title,
+      t.parentTask?.title ?? "",
+      t.description ?? "",
+      t.scheduleText,
+      t.recurrence,
+      ...t.participants.map((p) => `${p.name} ${p.username}`),
+    ]
+      .join(" ")
+      .toLowerCase();
+    return hay.includes(q);
+  };
+
+  const isFiltering = searchQuery.trim().length > 0 || filterKind !== "ALL";
+
   // Group strict 2-level hierarchy: Main Task → Sub-tasks
   const taskById = new Map(tasks.map((t) => [t.id, t]));
   const subTasksByParent = new Map<string, Task[]>();
@@ -374,6 +443,9 @@ export function TasksClient({
       topLevelTasks.push(t);
     }
   }
+  const displayedTasks = isFiltering
+    ? sortTasks(tasks.filter(matchesFilterAndSearch))
+    : sortTasks(topLevelTasks);
   const eligibleEditParents = tasks.filter(
     (t) => !t.parentTaskId && t.id !== editTarget?.id
   );
@@ -613,8 +685,8 @@ export function TasksClient({
             )}
             {t.active && t.canLog !== false && isOpenTask && (
               <>
-                <Button size="sm" onClick={() => openLog(t, false)} disabled={busyId === t.id}>
-                  <Clock className="mr-1 h-3 w-3" /> + Add effort
+                <Button size="sm" onClick={() => setEffortModalTask(t)} disabled={busyId === t.id}>
+                  <Clock className="mr-1 h-3 w-3" /> Log Effort
                 </Button>
                 <Button
                   size="sm"
@@ -640,8 +712,8 @@ export function TasksClient({
             )}
             {t.active && t.canLog !== false && !isOpenTask && (
               <>
-                <Button size="sm" onClick={() => openLog(t, false)} disabled={busyId === t.id}>
-                  <Clock className="mr-1 h-3 w-3" /> Log time
+                <Button size="sm" onClick={() => setEffortModalTask(t)} disabled={busyId === t.id}>
+                  <Clock className="mr-1 h-3 w-3" /> Log Effort
                 </Button>
                 <Button
                   size="sm"
@@ -655,9 +727,9 @@ export function TasksClient({
                 <Button
                   size="sm"
                   variant="secondary"
-                  onClick={() => openLog(t, false)}
+                  onClick={() => setEffortModalTask(t)}
                   disabled={busyId === t.id}
-                  title="Log hours and mark this period done"
+                  title="Log effort and mark this period done"
                 >
                   <CheckCircle2 className="mr-1 h-3 w-3" /> Done
                 </Button>
@@ -712,9 +784,9 @@ export function TasksClient({
           </div>
         </div>
 
-        {childSubs.length > 0 && (
+        {!isFiltering && childSubs.length > 0 && (
           <div className="mt-3 space-y-2 border-l-2 border-primary/25 pl-3">
-            {childSubs.map((st) => renderTaskCard(st, true))}
+            {sortTasks(childSubs).map((st) => renderTaskCard(st, true))}
           </div>
         )}
       </div>
@@ -741,24 +813,103 @@ export function TasksClient({
       )}
 
       {tasks.length > 0 && (
-        <p className="text-sm text-muted-foreground">
-          Time you logged this period across all tasks:{" "}
-          <span className="font-semibold text-foreground">{fmtMinutes(totalThisPeriod)}</span>
-        </p>
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-card p-3">
+          <div className="relative min-w-[220px] flex-1">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setPage(1);
+              }}
+              placeholder="Search all tasks (title, main task, person, schedule)…"
+              className="h-9 pl-8 text-sm"
+            />
+          </div>
+          <div className="w-full sm:w-64">
+            <SearchableSelect
+              value={filterKind}
+              onValueChange={(v) => {
+                setFilterKind(v || "ALL");
+                setPage(1);
+              }}
+              options={[
+                { value: "ALL", label: "All tasks" },
+                { value: "RECURRING_ALL", label: "All Recurring Tasks" },
+                { value: "DAILY", label: "Recurring — Daily" },
+                { value: "WEEKLY", label: "Recurring — Weekly" },
+                { value: "MONTHLY", label: "Recurring — Monthly" },
+                { value: "OTHER_RECURRING", label: "Recurring — Quarterly / Half-yearly / Yearly" },
+                { value: "DUE_DATE", label: "All Due Date Tasks" },
+                { value: "OPEN_NO_DUE", label: "Open / User Story & No Due Date" },
+              ]}
+              placeholder="Filter tasks..."
+              searchPlaceholder="Search filter..."
+              className="h-9 text-sm"
+            />
+          </div>
+          <div className="w-full sm:w-48">
+            <SearchableSelect
+              value={sortBy}
+              onValueChange={(v) => {
+                setSortBy(v || "RECENTLY_ADDED");
+                setPage(1);
+              }}
+              options={[
+                { value: "RECENTLY_ADDED", label: "Recently Added" },
+                { value: "RECENTLY_UPDATED", label: "Recently Updated" },
+                { value: "TITLE_ASC", label: "Title (A–Z)" },
+              ]}
+              placeholder="Sort by..."
+              searchPlaceholder="Search sort..."
+              className="h-9 text-sm"
+            />
+          </div>
+        </div>
+      )}
+
+      {tasks.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
+          <p>
+            Time you logged this period across all tasks:{" "}
+            <span className="font-semibold text-foreground">{fmtMinutes(totalThisPeriod)}</span>
+          </p>
+          {isFiltering && (
+            <p className="text-xs">
+              Showing <strong className="text-foreground">{displayedTasks.length}</strong> of{" "}
+              <strong className="text-foreground">{tasks.length}</strong> tasks
+            </p>
+          )}
+        </div>
       )}
 
       {tasks.length === 0 ? (
         <div className="rounded-lg border bg-card p-8 text-center text-sm text-muted-foreground">
           No tasks yet. Create a daily, weekly, monthly, quarterly, half-yearly, yearly or one-time task.
         </div>
+      ) : displayedTasks.length === 0 ? (
+        <div className="rounded-lg border bg-card p-8 text-center text-sm text-muted-foreground">
+          No tasks match your search or filter.{" "}
+          <button
+            type="button"
+            className="text-primary underline"
+            onClick={() => {
+              setSearchQuery("");
+              setFilterKind("ALL");
+              setPage(1);
+            }}
+          >
+            Clear filters
+          </button>
+        </div>
       ) : (
         <div className="space-y-3">
-          {topLevelTasks.slice((page - 1) * pageSize, page * pageSize).map((t) =>
+          {displayedTasks.slice((page - 1) * pageSize, page * pageSize).map((t) =>
             renderTaskCard(t, false)
           )}
           <div className="rounded-lg border bg-card">
             <PaginationBar
-              total={topLevelTasks.length}
+              total={displayedTasks.length}
               page={page}
               pageSize={pageSize}
               onPageChange={setPage}
@@ -1196,6 +1347,23 @@ export function TasksClient({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Unified Log Effort modal (same as Calendar View) */}
+      <QuickLogEffortDialog
+        open={effortModalTask !== null}
+        onOpenChange={(o) => !o && setEffortModalTask(null)}
+        task={effortModalTask}
+        users={users}
+        onSaved={async () => {
+          flash(true, "Effort logged");
+          router.refresh();
+          const list = await fetch(apiPath("/api/tasks"), { cache: "no-store" });
+          if (list.ok) {
+            const data = await list.json();
+            if (Array.isArray(data.tasks)) setTasks(data.tasks);
+          }
+        }}
+      />
 
       {/* Remove / delete confirmation */}
       <ConfirmDialog

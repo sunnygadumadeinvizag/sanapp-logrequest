@@ -8,7 +8,7 @@ import { apiPath } from "sanapp-common-ui";
 import { fmtRequestNumber, statusLabel } from "@/lib/labels";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { syncTaskLogs, periodKeyFor } from "@/lib/tasks";
+import { syncTaskLogs, periodKeyFor, isDueEligibleTask } from "@/lib/tasks";
 
 export const dynamic = "force-dynamic";
 
@@ -64,6 +64,7 @@ export default async function DashboardPage() {
         include: { logs: { where: { userId: me.id }, orderBy: { periodKey: "desc" }, take: 3 } },
       });
       return ts
+        .filter((t) => isDueEligibleTask(t))
         .map((t) => {
           const cur = periodKeyFor({
             recurrence: t.recurrence,

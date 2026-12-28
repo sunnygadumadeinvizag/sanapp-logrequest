@@ -86,6 +86,11 @@ export default async function TaskDetailPage({ params }: Ctx) {
     (u, i, arr) => u && arr.findIndex((x) => x!.id === u!.id) === i
   ) as { id: string; username: string; name: string }[];
 
+  const users = await prisma.appUser.findMany({
+    orderBy: { name: "asc" },
+    select: { id: true, username: true, name: true },
+  });
+
   const initialTask = {
     id: task.id,
     title: task.title,
@@ -94,6 +99,7 @@ export default async function TaskDetailPage({ params }: Ctx) {
     scheduleText: scheduleDescription(schedule),
     reminderEnabled: task.reminderEnabled,
     reminderTime: task.reminderTime,
+    excludeFromWorkHours: task.excludeFromWorkHours,
     active: task.active,
     parentTaskId: task.parentTaskId ?? null,
     parentTask: task.parentTask ? { id: task.parentTask.id, title: task.parentTask.title } : null,
@@ -175,7 +181,7 @@ export default async function TaskDetailPage({ params }: Ctx) {
         Self-monitoring: days worked, hours per day, missed schedules, PDF proof, and a full audit trail.
       </p>
       <div className="mt-4">
-        <TaskDetailClient initialTask={initialTask} meId={me.id} />
+        <TaskDetailClient initialTask={initialTask} meId={me.id} users={users} />
       </div>
       <p className="mt-4 text-xs text-muted-foreground">
         <a href={apiPath(`/tasks/${id}/calendar`)} className="text-primary underline">

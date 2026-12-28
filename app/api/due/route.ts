@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { sessionUser } from "@/lib/requests";
-import { syncTaskLogs, sendDueReminders, periodKeyFor, reminderTimeOf, type TaskSchedule } from "@/lib/tasks";
+import { syncTaskLogs, sendDueReminders, periodKeyFor, reminderTimeOf, isDueEligibleTask, type TaskSchedule } from "@/lib/tasks";
 import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
@@ -27,7 +27,7 @@ export async function GET() {
     },
   });
 
-  const mapped = tasks.map((t) => {
+  const mapped = tasks.filter((t) => isDueEligibleTask(t)).map((t) => {
     const schedule: TaskSchedule = {
       recurrence: t.recurrence,
       weekday: t.weekday,

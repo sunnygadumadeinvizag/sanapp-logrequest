@@ -83,6 +83,19 @@ function cycleMonth(schedule: TaskSchedule, year: number, month: number): number
 }
 
 /**
+ * Tasks with no definite schedule or due date (OPEN tasks and ONE_TIME tasks
+ * without a specificDate) are logged on-demand and are never "due".
+ */
+export function isDueEligibleTask(t: {
+  recurrence: string;
+  specificDate?: Date | string | null;
+}): boolean {
+  if (t.recurrence === "OPEN") return false;
+  if (t.recurrence === "ONE_TIME" && !t.specificDate) return false;
+  return true;
+}
+
+/**
  * Period key for a task schedule on a given date (IST).
  * - DAILY / ONE_TIME: YYYY-MM-DD
  * - WEEKLY:           Monday-start YYYY-MM-DD

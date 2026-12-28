@@ -66,6 +66,7 @@ export default async function NewTaskPage({
           meId={me.id}
           parentTasks={parentTasks}
           defaultParentId={defaultParentId}
+          canTransfer={me.role === "POC" || me.role === "ADMIN"}
         />
       </div>
     </AppShell>

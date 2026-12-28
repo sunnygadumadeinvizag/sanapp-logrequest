@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { DatePicker } from "./DatePicker";
+import { QuickLogEffortDialog } from "./QuickLogEffortDialog";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -93,6 +94,7 @@ type Task = {
   scheduleText: string;
   reminderEnabled: boolean;
   reminderTime?: string | null;
+  excludeFromWorkHours?: boolean;
   active: boolean;
   parentTaskId?: string | null;
   parentTask?: { id: string; title: string } | null;
@@ -153,7 +155,15 @@ function todayIST(): string {
   return ist.toISOString().slice(0, 10);
 }
 
-export function TaskDetailClient({ initialTask, meId }: { initialTask: Task; meId: string }) {
+export function TaskDetailClient({
+  initialTask,
+  meId,
+  users = [],
+}: {
+  initialTask: Task;
+  meId: string;
+  users?: { id: string; username: string; name: string }[];
+}) {
   const router = useRouter();
   const [task, setTask] = useState<Task>(initialTask);
   const [stats, setStats] = useState<TaskStats | null>(null);
@@ -161,6 +171,7 @@ export function TaskDetailClient({ initialTask, meId }: { initialTask: Task; meI
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [effortModalOpen, setEffortModalOpen] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
   const [logMinutes, setLogMinutes] = useState("30");
   const [logNote, setLogNote] = useState("");
@@ -468,8 +479,8 @@ export function TaskDetailClient({ initialTask, meId }: { initialTask: Task; meI
         <div className="mt-3 flex flex-wrap gap-1.5">
           {task.active && task.canLog !== false && isOpenTask && (
             <>
-              <Button size="sm" onClick={() => { setLogDate(todayIST()); setLogFile(null); setLogCommentOnly(false); setLogOpen(true); }}>
-                <Clock className="mr-1 h-3 w-3" /> + Add effort
+              <Button size="sm" onClick={() => setEffortModalOpen(true)}>
+                <Clock className="mr-1 h-3 w-3" /> Log Effort
               </Button>
               <Button
                 size="sm"
@@ -494,8 +505,8 @@ export function TaskDetailClient({ initialTask, meId }: { initialTask: Task; meI
           )}
           {task.active && task.canLog !== false && !isOpenTask && (
             <>
-              <Button size="sm" onClick={() => { setLogDate(todayIST()); setLogFile(null); setLogCommentOnly(false); setLogOpen(true); }}>
-                <Clock className="mr-1 h-3 w-3" /> Log / close day
+              <Button size="sm" onClick={() => setEffortModalOpen(true)}>
+                <Clock className="mr-1 h-3 w-3" /> Log Effort
               </Button>
               <Button
                 size="sm"
@@ -509,12 +520,8 @@ export function TaskDetailClient({ initialTask, meId }: { initialTask: Task; meI
                 size="sm"
                 variant="secondary"
                 disabled={busy}
-                onClick={() => {
-                  setLogDate(todayIST());
-                  setLogFile(null);
-                  setLogOpen(true);
-                }}
-                title="Log hours and mark done"
+                onClick={() => setEffortModalOpen(true)}
+                title="Log effort and mark done"
               >
                 <CheckCircle2 className="mr-1 h-3 w-3" /> Done
               </Button>
@@ -1009,6 +1016,24 @@ export function TaskDetailClient({ initialTask, meId }: { initialTask: Task; meI
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Unified Log Effort modal (same as Calendar View) */}
+      <QuickLogEffortDialog
+        open={effortModalOpen}
+        onOpenChange={setEffortModalOpen}
+        task={task}
+        users={users}
+        onSaved={async () => {
+          flash(true, "Effort logged");
+          router.refresh();
+          await loadMeta();
+          const res = await fetch(apiPath(`/api/tasks/${task.id}`), { cache: "no-store" });
+          if (res.ok) {
+            const d = await res.json();
+            if (d?.task) setTask(d.task);
+          }
+        }}
+      />
 
       <ConfirmDialog
         open={clearTarget !== null}

@@ -66,7 +66,7 @@ export async function AppShell({
   if (local) {
     try {
       const userId = local.id;
-      const { sendDueReminders, periodKeyFor } = await import("@/lib/tasks");
+      const { sendDueReminders, periodKeyFor, isDueEligibleTask } = await import("@/lib/tasks");
       // Sync the period logs and push any due/missed reminder (deduped per period).
       await sendDueReminders(userId);
       const dueTasks = await prisma.recurringTask.findMany({
@@ -76,19 +76,21 @@ export async function AppShell({
         },
         include: { logs: { where: { userId }, orderBy: { periodKey: "desc" }, take: 3 } },
       });
-      dueCount = dueTasks.filter((t) => {
-        const cur = periodKeyFor({
-          recurrence: t.recurrence,
-          weekday: t.weekday,
-          dayOfMonth: t.dayOfMonth,
-          monthOfYear: t.monthOfYear,
-          anchorMonth: t.anchorMonth,
-          specificDate: t.specificDate,
-        });
-        return t.logs.some(
-          (l) => l.periodKey === cur && (l.status === "PENDING" || l.status === "MISSED")
-        );
-      }).length;
+      dueCount = dueTasks
+        .filter((t) => isDueEligibleTask(t))
+        .filter((t) => {
+          const cur = periodKeyFor({
+            recurrence: t.recurrence,
+            weekday: t.weekday,
+            dayOfMonth: t.dayOfMonth,
+            monthOfYear: t.monthOfYear,
+            anchorMonth: t.anchorMonth,
+            specificDate: t.specificDate,
+          });
+          return t.logs.some(
+            (l) => l.periodKey === cur && (l.status === "PENDING" || l.status === "MISSED")
+          );
+        }).length;
     } catch {
       dueCount = 0;
     }
@@ -111,7 +113,7 @@ export async function AppShell({
     active: active === "tasks",
   });
   baseItems.push({
-    label: "My Hours",
+    label: "Effort Summary",
     href: "/hours",
     active: active === "hours",
   });

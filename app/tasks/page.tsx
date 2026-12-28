@@ -5,7 +5,7 @@ import { Breadcrumb, apiPath } from "sanapp-common-ui";
 import { TasksClient } from "@app/components/TasksClient";
 import { MyTasksCalendarClient } from "@app/components/MyTasksCalendarClient";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { syncTaskLogs, periodKeyFor, scheduleDescription, type TaskSchedule } from "@/lib/tasks";
+import { syncTaskLogs, periodKeyFor, scheduleDescription, isDueEligibleTask, type TaskSchedule } from "@/lib/tasks";
 
 export const dynamic = "force-dynamic";
 
@@ -73,6 +73,7 @@ export default async function TasksPage() {
       parentTaskId: t.parentTaskId ?? null,
       parentTask: t.parentTask ? { id: t.parentTask.id, title: t.parentTask.title } : null,
       createdAt: t.createdAt.toISOString(),
+      updatedAt: t.updatedAt.toISOString(),
       user: t.user,
       assignees: t.assignees.map((a) => a.user),
       viewers: t.viewers.map((v) => v.user),
@@ -118,7 +119,7 @@ export default async function TasksPage() {
   const dueCount = withCurrent.filter(
     (t) =>
       t.active &&
-      t.recurrence !== "OPEN" &&
+      isDueEligibleTask(t) &&
       t.currentLog &&
       (t.currentLog.status === "PENDING" || t.currentLog.status === "MISSED")
   ).length;

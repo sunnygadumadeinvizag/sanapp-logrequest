@@ -41,11 +41,11 @@ export default async function HoursPage({
       sidebarItems={[]}
     >
       <div className="mb-3">
-        <Breadcrumb items={[{ label: "Dashboard", href: "/" }, { label: "My Hours" }]} />
+        <Breadcrumb items={[{ label: "Dashboard", href: "/" }, { label: "Effort Summary" }]} />
       </div>
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="iipe-page-title">Hours</h1>
+          <h1 className="iipe-page-title">Effort Summary</h1>
           <p className="iipe-page-sub">
             Time spent on request tickets and completed tasks — by day, request, and task.
           </p>

@@ -755,7 +755,7 @@ export function MyTasksCalendarClient() {
       } else {
         await load();
       }
-      flash(true, editingEntry ? "Effort updated" : "Effort logged & viewers notified");
+      flash(true, editingEntry ? "Effort updated" : "Effort logged");
     } finally {
       setSaving(false);
     }

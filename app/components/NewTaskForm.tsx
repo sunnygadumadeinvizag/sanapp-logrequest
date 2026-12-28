@@ -36,11 +36,13 @@ export function NewTaskForm({
   meId,
   parentTasks = [],
   defaultParentId = "",
+  canTransfer = false,
 }: {
   users: UserOption[];
   meId: string;
   parentTasks?: { id: string; title: string }[];
   defaultParentId?: string;
+  canTransfer?: boolean;
 }) {
   const router = useRouter();
   const [title, setTitle] = useState("");
@@ -52,6 +54,8 @@ export function NewTaskForm({
   const [monthOfYear, setMonthOfYear] = useState(String(new Date().getMonth() + 1));
   const [anchorMonth, setAnchorMonth] = useState(String(new Date().getMonth() + 1));
   const [specificDate, setSpecificDate] = useState("");
+  const [transferOwnership, setTransferOwnership] = useState(false);
+  const [ownerUserId, setOwnerUserId] = useState("");
   const [assigneeIds, setAssigneeIds] = useState<string[]>([]);
   const [viewerIds, setViewerIds] = useState<string[]>([]);
   const [requesterIds, setRequesterIds] = useState<string[]>([meId]);
@@ -67,12 +71,15 @@ export function NewTaskForm({
   const others = useMemo(() => users.filter((u) => u.id !== meId), [users, meId]);
 
   const filteredAssignees = useMemo(() => {
+    const base = transferOwnership && ownerUserId
+      ? others.filter((u) => u.id !== ownerUserId)
+      : others;
     const q = assigneeSearch.trim().toLowerCase();
-    if (!q) return others;
-    return others.filter(
+    if (!q) return base;
+    return base.filter(
       (u) => u.name.toLowerCase().includes(q) || u.username.toLowerCase().includes(q)
     );
-  }, [others, assigneeSearch]);
+  }, [others, assigneeSearch, transferOwnership, ownerUserId]);
 
   const filteredViewers = useMemo(() => {
     const q = viewerSearch.trim().toLowerCase();
@@ -109,6 +116,10 @@ export function NewTaskForm({
       setError("Title is required.");
       return;
     }
+    if (transferOwnership && !ownerUserId) {
+      setError("Please select the user to transfer this task to.");
+      return;
+    }
     setBusy(true);
     try {
       const res = await fetch(apiPath("/api/tasks"), {
@@ -131,7 +142,11 @@ export function NewTaskForm({
             (recurrence === "ONE_TIME" || recurrence === "OPEN") && specificDate
               ? specificDate
               : undefined,
-          assigneeIds,
+          transferOwnership: canTransfer && transferOwnership,
+          ownerUserId: canTransfer && transferOwnership ? ownerUserId : undefined,
+          assigneeIds: transferOwnership
+            ? assigneeIds.filter((id) => id !== ownerUserId)
+            : assigneeIds,
           viewerIds,
           requesterIds,
           reminderEnabled: reminder,
@@ -307,8 +322,60 @@ export function NewTaskForm({
         )}
       </div>
 
+      {canTransfer && others.length > 0 && (
+        <div className="space-y-3 rounded-lg border border-primary/25 bg-primary/5 p-3">
+          <label className="flex cursor-pointer items-start gap-2.5 text-sm font-medium">
+            <Checkbox
+              checked={transferOwnership}
+              onCheckedChange={(v) => {
+                const next = v === true;
+                setTransferOwnership(next);
+                if (next) {
+                  setRequesterIds((ids) => ids.filter((id) => id !== meId));
+                } else {
+                  setOwnerUserId("");
+                  setRequesterIds((ids) => (ids.length === 0 ? [meId] : ids));
+                }
+              }}
+              className="mt-0.5"
+            />
+            <span>
+              Transfer task completely to another user (do not assign to myself)
+              <span className="mt-0.5 block text-xs font-normal text-muted-foreground">
+                The selected user becomes the sole owner and creator of this task. It will not appear in your own My Tasks or due counts unless you add yourself as a requester or viewer.
+              </span>
+            </span>
+          </label>
+          {transferOwnership && (
+            <div className="space-y-1.5">
+              <Label htmlFor="owner-user" className="text-xs font-medium">
+                Transfer ownership to (Primary Owner) *
+              </Label>
+              <SearchableSelect
+                id="owner-user"
+                value={ownerUserId}
+                onValueChange={(v) => {
+                  setOwnerUserId(v);
+                  setAssigneeIds((ids) => ids.filter((id) => id !== v));
+                }}
+                options={others.map((u) => ({
+                  value: u.id,
+                  label: `${u.name} (@${u.username})`,
+                  description: u.role,
+                }))}
+                placeholder="Select the user who will own this task..."
+                searchPlaceholder="Search by name or username..."
+                emptyText="No matching users"
+              />
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="rounded-lg border p-3">
-        <Label className="text-sm font-medium">Assign to</Label>
+        <Label className="text-sm font-medium">
+          {transferOwnership ? "Additional assignees (optional)" : "Assign to"}
+        </Label>
         <p className="mb-2 text-xs text-muted-foreground">
           Assigned people (and you, the creator) can each log time and comments for this task.
           Leave everyone unchecked to keep it a personal task.

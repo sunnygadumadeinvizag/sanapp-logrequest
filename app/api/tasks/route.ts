@@ -8,6 +8,7 @@ import {
   scheduleDescription,
   istDateFromString,
   logTaskEvent,
+  isDueEligibleTask,
   type TaskSchedule,
 } from "@/lib/tasks";
 
@@ -154,7 +155,7 @@ export async function GET() {
   const dueCount = serialized.filter(
     (t) =>
       t.active &&
-      t.recurrence !== "OPEN" &&
+      isDueEligibleTask(t) &&
       t.currentLog &&
       (t.currentLog.status === "PENDING" || t.currentLog.status === "MISSED")
   ).length;
@@ -221,11 +222,34 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  // Assignees: other users who must log. Creator is always a participant for
-  // viewing/editing, but only listed assignees (or the creator alone when the
-  // list is empty) are considered "due".
+  // POC / Admin can create a task and transfer complete ownership to another user
+  // so it does not belong to or appear as assigned to the creator.
+  const canTransfer = me.role === "POC" || me.role === "ADMIN";
+  const transferOwnership = canTransfer && body.transferOwnership === true;
+  let taskOwnerId = me.id;
+  let transferredOwnerName: string | null = null;
+  if (transferOwnership) {
+    const ownerUserId = typeof body.ownerUserId === "string" ? body.ownerUserId.trim() : "";
+    if (!ownerUserId) {
+      return NextResponse.json({ error: "owner_required" }, { status: 400 });
+    }
+    const ownerUser = await prisma.appUser.findUnique({
+      where: { id: ownerUserId },
+      select: { id: true, name: true },
+    });
+    if (!ownerUser) {
+      return NextResponse.json({ error: "owner_not_found" }, { status: 404 });
+    }
+    taskOwnerId = ownerUser.id;
+    transferredOwnerName = ownerUser.name;
+  }
+
+  // Assignees: other users who must log. Owner is always a participant for
+  // viewing/editing, so exclude taskOwnerId from additional assignees.
   const rawAssignees: unknown[] = Array.isArray(body.assigneeIds) ? body.assigneeIds : [];
-  const assigneeIds = [...new Set(rawAssignees.map((x) => String(x)).filter((x) => x && x !== me.id))];
+  const assigneeIds = [
+    ...new Set(rawAssignees.map((x) => String(x)).filter((x) => x && x !== taskOwnerId)),
+  ];
   let assignees: { userId: string }[] = [];
   if (assigneeIds.length > 0) {
     const found = await prisma.appUser.findMany({
@@ -238,7 +262,9 @@ export async function POST(request: NextRequest) {
   // Viewers: people who can view the work happening on this task without
   // being required to log hours.
   const rawViewers: unknown[] = Array.isArray(body.viewerIds) ? body.viewerIds : [];
-  const viewerIds = [...new Set(rawViewers.map((x) => String(x)).filter((x) => x && x !== me.id))];
+  const viewerIds = [
+    ...new Set(rawViewers.map((x) => String(x)).filter((x) => x && x !== taskOwnerId)),
+  ];
   let viewers: { userId: string }[] = [];
   if (viewerIds.length > 0) {
     const foundViewers = await prisma.appUser.findMany({
@@ -249,8 +275,13 @@ export async function POST(request: NextRequest) {
   }
 
   // Requesters: people (including self and/or others) who requested the task
-  // and can monitor its status and logged hours. Defaults to [me.id] when omitted.
-  const rawRequesters: unknown[] = Array.isArray(body.requesterIds) ? body.requesterIds : [me.id];
+  // and can monitor its status and logged hours. Defaults to [me.id] when
+  // omitted, or [] when transferring ownership completely.
+  const rawRequesters: unknown[] = Array.isArray(body.requesterIds)
+    ? body.requesterIds
+    : transferOwnership
+      ? []
+      : [me.id];
   const requesterIds = [...new Set(rawRequesters.map((x) => String(x)).filter(Boolean))];
   let requesters: { userId: string }[] = [];
   if (requesterIds.length > 0) {
@@ -306,12 +337,16 @@ export async function POST(request: NextRequest) {
   };
   const currentPeriod = periodKeyFor(schedule);
 
-  // Due participants = assignees; creator-only when nobody else is assigned.
-  const dueUserIds = assignees.length > 0 ? assignees.map((a) => a.userId) : [me.id];
+  // Due participants = owner + assignees when transferred; otherwise assignees (or owner alone).
+  const dueUserIds = transferOwnership
+    ? [...new Set([taskOwnerId, ...assignees.map((a) => a.userId)])]
+    : assignees.length > 0
+      ? assignees.map((a) => a.userId)
+      : [taskOwnerId];
 
   const task = await prisma.recurringTask.create({
     data: {
-      userId: me.id,
+      userId: taskOwnerId,
       title,
       description,
       recurrence,
@@ -350,9 +385,13 @@ export async function POST(request: NextRequest) {
     taskId: task.id,
     userId: me.id,
     type: "TASK_CREATED",
-    message: parentTaskId
-      ? `Created sub-task "${task.title}" under "${task.parentTask?.title ?? ""}"`
-      : `Created main task "${task.title}"`,
+    message: transferredOwnerName
+      ? parentTaskId
+        ? `Created and transferred sub-task "${task.title}" under "${task.parentTask?.title ?? ""}" to ${transferredOwnerName}`
+        : `Created and transferred task "${task.title}" to ${transferredOwnerName}`
+      : parentTaskId
+        ? `Created sub-task "${task.title}" under "${task.parentTask?.title ?? ""}"`
+        : `Created main task "${task.title}"`,
   });
 
   return NextResponse.json({ task: serialize(task, me.id) }, { status: 201 });
