@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { sessionUser } from "@/lib/requests";
-import { periodKeyFor, istDateFromString, type TaskSchedule } from "@/lib/tasks";
+import { periodKeyFor, istDateFromString, logTaskEvent, type TaskSchedule } from "@/lib/tasks";
 
 export const dynamic = "force-dynamic";
 
@@ -249,6 +249,46 @@ export async function PATCH(request: NextRequest, ctx: RouteCtx) {
     });
   });
 
+  const changes: string[] = [];
+  if (data.title !== undefined && data.title !== task.title) changes.push("title");
+  if (data.description !== undefined && data.description !== task.description) changes.push("description");
+  if (data.recurrence !== undefined && data.recurrence !== task.recurrence) changes.push("schedule");
+  else if (
+    (data.weekday !== undefined && data.weekday !== task.weekday) ||
+    (data.dayOfMonth !== undefined && data.dayOfMonth !== task.dayOfMonth) ||
+    (data.monthOfYear !== undefined && data.monthOfYear !== task.monthOfYear) ||
+    (data.anchorMonth !== undefined && data.anchorMonth !== task.anchorMonth) ||
+    (data.specificDate !== undefined)
+  ) {
+    changes.push("schedule");
+  }
+  if (Object.prototype.hasOwnProperty.call(data, "parentTaskId") && data.parentTaskId !== task.parentTaskId) {
+    changes.push("parent task");
+  }
+  if (replaceAssignees) changes.push("assignees");
+  if (replaceViewers) changes.push("viewers");
+  if (replaceRequesters) changes.push("requesters");
+  if (data.active !== undefined && data.active !== task.active) {
+    changes.push(data.active ? "reopened/resumed" : "paused/closed");
+  }
+  if (data.excludeFromWorkHours !== undefined && data.excludeFromWorkHours !== task.excludeFromWorkHours) {
+    changes.push("non-work/break flag");
+  }
+  if (data.reminderEnabled !== undefined && data.reminderEnabled !== task.reminderEnabled) {
+    changes.push("reminder");
+  } else if (data.reminderTime !== undefined && data.reminderTime !== task.reminderTime) {
+    changes.push("reminder time");
+  }
+
+  await logTaskEvent({
+    taskId: updated.id,
+    userId: me.id,
+    type: "TASK_UPDATED",
+    message: changes.length
+      ? `Updated task "${updated.title}" (${changes.join(", ")})`
+      : `Updated task "${updated.title}"`,
+  });
+
   return NextResponse.json({ task: updated });
 }
 
@@ -270,5 +310,11 @@ export async function DELETE(request: NextRequest, ctx: RouteCtx) {
     return NextResponse.json({ ok: true, deleted: true });
   }
   await prisma.recurringTask.update({ where: { id }, data: { active: false } });
+  await logTaskEvent({
+    taskId: task.id,
+    userId: me.id,
+    type: "TASK_UPDATED",
+    message: `Paused / closed task "${task.title}"`,
+  });
   return NextResponse.json({ ok: true, deactivated: true });
 }

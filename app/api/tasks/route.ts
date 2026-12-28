@@ -7,6 +7,7 @@ import {
   reminderTimeOf,
   scheduleDescription,
   istDateFromString,
+  logTaskEvent,
   type TaskSchedule,
 } from "@/lib/tasks";
 
@@ -343,6 +344,15 @@ export async function POST(request: NextRequest) {
       logs: { include: { user: { select: { id: true, username: true, name: true } } } },
       _count: { select: { logs: true, subTasks: true } },
     },
+  });
+
+  await logTaskEvent({
+    taskId: task.id,
+    userId: me.id,
+    type: "TASK_CREATED",
+    message: parentTaskId
+      ? `Created sub-task "${task.title}" under "${task.parentTask?.title ?? ""}"`
+      : `Created main task "${task.title}"`,
   });
 
   return NextResponse.json({ task: serialize(task, me.id) }, { status: 201 });

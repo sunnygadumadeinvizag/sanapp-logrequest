@@ -27,7 +27,7 @@ export async function AppShell({
   children,
 }: {
   me: AppUserSession;
-  active?: "home" | "requests" | "queue" | "my-work" | "notifications" | "tasks" | "admin" | "hours" | "supervision";
+  active?: "home" | "requests" | "queue" | "my-work" | "notifications" | "tasks" | "admin" | "hours" | "supervision" | "activity";
   sidebarItems: SidebarItem[];
   children: ReactNode;
 }) {
@@ -114,6 +114,11 @@ export async function AppShell({
     label: "My Hours",
     href: "/hours",
     active: active === "hours",
+  });
+  baseItems.push({
+    label: "Recent Activity",
+    href: "/activity",
+    active: active === "activity",
   });
   baseItems.push({
     label: "Work Viewers",

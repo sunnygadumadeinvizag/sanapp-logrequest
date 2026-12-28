@@ -156,6 +156,9 @@ export default async function TasksPage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <a href={apiPath("/activity")} className="iipe-btn secondary">
+            Recent activity
+          </a>
           <a href={apiPath("/tasks/monitor")} className="iipe-btn">
             Task monitor
           </a>
