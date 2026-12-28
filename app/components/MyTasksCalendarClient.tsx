@@ -1825,7 +1825,7 @@ export function MyTasksCalendarClient() {
                   );
                 })}
                 <span className="text-[10px] text-muted-foreground">
-                  Viewers receive App &amp; Email notification with a direct link to view and comment.
+                  Viewers can view this effort and post comments.
                 </span>
               </div>
             )}

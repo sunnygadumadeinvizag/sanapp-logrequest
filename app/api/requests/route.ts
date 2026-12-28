@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { sessionUser, serializeRequest, notify, fmtRequestNumber, queueSlotsFor } from "@/lib/requests";
 import { listSsoUsers } from "@/lib/auth";
-import { sendRelayEmail } from "@/lib/mail";
 import { notifySupervisors } from "@/lib/supervision";
 
 export const dynamic = "force-dynamic";
@@ -258,7 +257,6 @@ export async function POST(request: NextRequest) {
 
   // Direct-assign requests are already assigned to the raised-against user —
   // notify them and skip the POC queue entirely.
-  let notifiedPocEmailPool: { user: { id: string; username: string; name: string; email: string | null } }[] = [];
   if (directAssign && directTarget) {
     await notify(
       [directTarget.id],
@@ -282,7 +280,6 @@ export async function POST(request: NextRequest) {
       },
       include: { user: true },
     });
-    notifiedPocEmailPool = pocPick;
     if (pocPick.length > 0) {
       const peerPocs = pocPick.filter((a) => a.userId !== requestedFor.id && a.userId !== me.id);
       const pool = peerPocs.length > 0 ? peerPocs : pocPick;
@@ -331,36 +328,6 @@ export async function POST(request: NextRequest) {
         `${fmtRequestNumber(created.number)} — ${created.title}`,
         created.id
       );
-    }
-
-    // Automatic email to all active POC(s) for this category (even if still
-    // waiting unassigned in the queue) when enabled under Categories & POCs.
-    if (category.emailPocOnCreate && notifiedPocEmailPool.length > 0) {
-      const ssoFallback = notifiedPocEmailPool.some((p) => !p.user.email)
-        ? await listSsoUsers()
-        : [];
-      const emails = notifiedPocEmailPool
-        .map((p) => p.user.email || ssoFallback.find((u) => u.username === p.user.username)?.email || "")
-        .filter(Boolean);
-      const reqUrl = `${process.env.APP_BASE_URL ?? ""}/requests/${created.id}`;
-      const subLabel = created.subCategory ? ` / ${created.subCategory.name}` : "";
-      const emailSubject = `[IIPE Log Request] New ${fmtRequestNumber(created.number)}: ${created.title}`;
-      const emailBody = [
-        `A new request has been raised in "${category.name}${subLabel}".`,
-        ``,
-        `Request ID: ${fmtRequestNumber(created.number)}`,
-        `Title: ${created.title}`,
-        `Priority: ${created.priority}`,
-        `Status: ${created.status}${created.assignedPoc ? ` (Assigned to ${created.assignedPoc.name})` : " (In Queue)"}`,
-        `Raised by: ${me.name} (${me.username})`,
-        ...(created.location ? [`Location: ${created.location}`] : []),
-        ``,
-        `Description:`,
-        created.description.slice(0, 1200),
-        ``,
-        ...(reqUrl ? [`Open request: ${reqUrl}`] : []),
-      ].join("\n");
-      await sendRelayEmail(emails, emailSubject, emailBody);
     }
   }
 

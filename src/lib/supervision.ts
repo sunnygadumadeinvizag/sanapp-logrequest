@@ -1,5 +1,4 @@
 import { prisma } from "@/lib/prisma";
-import { notify } from "@/lib/requests";
 
 export type SupervisionActor = {
   id: string;
@@ -93,24 +92,14 @@ export async function canSuperviseRequest(
 }
 
 /**
- * Push clear App Notifications to every supervisor watching any of `subjectUserIds`,
- * excluding `excludeUserIds` (such as the actor performing the action and primary
- * recipients already notified separately).
+ * Disabled: Log Request no longer sends app notifications to supervisors/viewers.
  */
 export async function notifySupervisors(
-  subjectUserIds: string[],
-  excludeUserIds: string[],
-  title: string,
-  body: string,
-  requestId?: string
+  _subjectUserIds: string[],
+  _excludeUserIds: string[],
+  _title: string,
+  _body: string,
+  _requestId?: string
 ) {
-  try {
-    const supIds = await getSupervisorUserIds(subjectUserIds);
-    const blocked = new Set(excludeUserIds.filter(Boolean));
-    const recipients = supIds.filter((id) => !blocked.has(id));
-    if (recipients.length === 0) return;
-    await notify(recipients, "SUPERVISION", `[Viewer] ${title}`, body, requestId);
-  } catch (err) {
-    console.error("notifySupervisors failed:", err);
-  }
+  return;
 }

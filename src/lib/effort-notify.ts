@@ -1,17 +1,8 @@
 import { prisma } from "@/lib/prisma";
-import { sendRelayEmail } from "@/lib/mail";
-import { notify } from "@/lib/requests";
 import { getSupervisorUserIds } from "@/lib/supervision";
-import { canViewTask, formatMinutes } from "@/lib/tasks";
+import { canViewTask } from "@/lib/tasks";
 
 export type EffortSource = "TASK" | "REQUEST";
-
-function fmtSlotMin(min: number): string {
-  const clamped = Math.max(0, Math.min(1440, Math.round(min)));
-  const h = Math.floor(clamped / 60);
-  const m = clamped % 60;
-  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
-}
 
 export function effortDirectUrl(source: EffortSource, id: string): string {
   const base = (process.env.APP_BASE_URL ?? "").replace(/\/$/, "");
@@ -122,10 +113,10 @@ export async function canAccessEffort(
 }
 
 /**
- * Notify all viewers/stakeholders (App Notification + Email with direct link)
- * when an effort entry is logged. Best-effort; never throws.
+ * Disabled: Log Request no longer sends app notifications or emails when
+ * effort is logged or updated.
  */
-export async function notifyEffortLogged(params: {
+export async function notifyEffortLogged(_params: {
   source: EffortSource;
   id: string;
   title: string;
@@ -137,61 +128,14 @@ export async function notifyEffortLogged(params: {
   worker: { id: string; name: string };
   recipientUserIds: string[];
 }): Promise<void> {
-  try {
-    const recipients = [...new Set(params.recipientUserIds.filter((id) => id && id !== params.worker.id))];
-    if (recipients.length === 0) return;
-
-    const directUrl = effortDirectUrl(params.source, params.id);
-    const slotText =
-      params.startMin !== null && params.endMin !== null
-        ? `${fmtSlotMin(params.startMin)}–${fmtSlotMin(params.endMin)} (${formatMinutes(Math.max(0, params.endMin - params.startMin))})`
-        : "Unscheduled";
-    const effortText = formatMinutes(params.actualMinutes);
-    const kindLabel = params.source === "REQUEST" ? "Request" : "Task";
-    const notifTitle = `[Viewer] Effort logged: ${params.title}`;
-    const notifBody = `${params.worker.name} logged ${effortText} on ${params.date} (${slotText})${params.note ? ` — ${params.note}` : ""}`;
-
-    await notify(recipients, "EFFORT_LOGGED", notifTitle, notifBody, undefined, directUrl);
-
-    const users = await prisma.appUser.findMany({
-      where: { id: { in: recipients } },
-      select: { email: true },
-    });
-    const emails = users.map((u) => u.email ?? "").filter(Boolean);
-    if (emails.length > 0) {
-      const emailLines = [
-        `Hello,`,
-        ``,
-        `${params.worker.name} logged effort on a ${kindLabel} you are viewing or linked to:`,
-        ``,
-        `${kindLabel}: ${params.title}`,
-        `Date: ${params.date}`,
-        `Duration (Time Slot): ${slotText}`,
-        `Actual Effort: ${effortText}`,
-        params.note ? `Work Note: ${params.note}` : null,
-        ``,
-        `View details and respond with a comment:`,
-        directUrl,
-        ``,
-        `— IIPE Log Request`,
-      ].filter((line): line is string => line !== null);
-
-      await sendRelayEmail(
-        emails,
-        `[IIPE Log Request] Effort logged: ${params.title} (${params.date})`,
-        emailLines.join("\n")
-      );
-    }
-  } catch (err) {
-    console.error("notifyEffortLogged failed:", err);
-  }
+  return;
 }
 
 /**
- * Notify participants (App Notification + Email with direct link) when a viewer
- * or worker posts a comment on an effort entry. Best-effort; never throws.
+ * Disabled: Log Request no longer sends app notifications or emails when
+ * a comment is posted on an effort entry.
  */
-export async function notifyEffortComment(params: {
+export async function notifyEffortComment(_params: {
   source: EffortSource;
   id: string;
   title: string;
@@ -200,45 +144,5 @@ export async function notifyEffortComment(params: {
   commentBody: string;
   recipientUserIds: string[];
 }): Promise<void> {
-  try {
-    const recipients = [...new Set(params.recipientUserIds.filter((id) => id && id !== params.author.id))];
-    if (recipients.length === 0) return;
-
-    const directUrl = effortDirectUrl(params.source, params.id);
-    const kindLabel = params.source === "REQUEST" ? "Request" : "Task";
-    const notifTitle = `[Viewer] New comment on effort: ${params.title}`;
-    const notifBody = `${params.author.name} (${params.date}): ${params.commentBody.slice(0, 200)}`;
-
-    await notify(recipients, "EFFORT_COMMENT", notifTitle, notifBody, undefined, directUrl);
-
-    const users = await prisma.appUser.findMany({
-      where: { id: { in: recipients } },
-      select: { email: true },
-    });
-    const emails = users.map((u) => u.email ?? "").filter(Boolean);
-    if (emails.length > 0) {
-      const emailLines = [
-        `Hello,`,
-        ``,
-        `${params.author.name} posted a comment on the following ${kindLabel} effort (${params.date}):`,
-        ``,
-        `${kindLabel}: ${params.title}`,
-        `Comment:`,
-        params.commentBody,
-        ``,
-        `Click the link below to sign in and reply:`,
-        directUrl,
-        ``,
-        `— IIPE Log Request`,
-      ];
-
-      await sendRelayEmail(
-        emails,
-        `[IIPE Log Request] Comment on effort: ${params.title} (${params.date})`,
-        emailLines.join("\n")
-      );
-    }
-  } catch (err) {
-    console.error("notifyEffortComment failed:", err);
-  }
+  return;
 }

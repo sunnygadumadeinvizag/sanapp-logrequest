@@ -328,7 +328,7 @@ export function EffortDetailClient({
             </h2>
           </div>
           <span className="text-xs text-muted-foreground">
-            Posting notifies the worker and viewers via App &amp; Email
+            Visible to the worker and viewers
           </span>
         </div>
 

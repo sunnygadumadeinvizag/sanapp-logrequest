@@ -2,9 +2,6 @@ import { cookies } from "next/headers";
 import { verifyAppSession } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import { fmtRequestNumber, fmtIstDateTime } from "@/lib/labels";
-import { pushAppNotifications } from "sanapp-common-ui";
-
-const MAIN_BASE_URL = process.env.MAIN_BASE_URL ?? "http://localhost:3001";
 
 /** Current local user, or null when not signed in. */
 export async function sessionUser() {
@@ -16,45 +13,18 @@ export async function sessionUser() {
 }
 
 /**
- * Push on-screen notifications for a list of users via the central hub in
- * sanapp-main (deduplicated; best-effort, never throws). Local user ids are
- * resolved to SSO usernames; links deep-link into this app's request page so
- * they work from any application's notification bell.
+ * Disabled: Log Request no longer sends any app notifications.
+ * Kept as a no-op so existing callers stay compatible.
  */
 export async function notify(
-  userIds: string[],
-  kind: string,
-  title: string,
-  body: string,
-  requestId?: string,
-  customHref?: string
+  _userIds: string[],
+  _kind: string,
+  _title: string,
+  _body: string,
+  _requestId?: string,
+  _customHref?: string
 ) {
-  const seen = new Set<string>();
-  const ids = userIds.filter((id) => id && !seen.has(id) && seen.add(id));
-  if (ids.length === 0) return;
-  try {
-    const users = await prisma.appUser.findMany({
-      where: { id: { in: ids } },
-      select: { username: true },
-    });
-    const items = users
-      .filter((u) => u.username)
-      .map((u) => ({
-        username: u.username,
-        title,
-        body,
-        href: customHref ?? (requestId ? `${process.env.APP_BASE_URL ?? ""}/requests/${requestId}` : null),
-      }));
-    if (items.length === 0) return;
-    await pushAppNotifications({
-      mainBaseUrl: MAIN_BASE_URL,
-      appKey: process.env.MAIN_API_KEY,
-      basePath: process.env.BASE_PATH ?? "/logrequest",
-      items,
-    });
-  } catch (e) {
-    console.error("notify failed:", e);
-  }
+  return;
 }
 
 /** Serialize a request row for the JSON API (include common relations). */

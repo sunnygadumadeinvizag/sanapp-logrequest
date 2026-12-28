@@ -1,5 +1,4 @@
 import { prisma } from "@/lib/prisma";
-import { notify } from "@/lib/requests";
 
 /** IST wall-clock helpers — timestamps are stored as UTC DateTime. */
 const IST_OFFSET_MS = (5 * 60 + 30) * 60 * 1000;
@@ -725,75 +724,10 @@ export async function syncTaskLogs(userId?: string): Promise<void> {
 }
 
 /**
- * Push on-screen reminders for tasks that are due or newly missed, then mark the
- * log so the same period is never reminded twice per user. A task is reminded
- * only once the chosen time of day (IST) has passed. Best-effort — never throws.
- * Returns how many reminders were pushed.
+ * Disabled: Log Request no longer sends task reminder app notifications.
  */
-export async function sendDueReminders(userId?: string): Promise<number> {
-  try {
-    await syncTaskLogs(userId);
-    const now = new Date();
-    const nowHHMM = istTimeHHMM(now);
-    const tasks = await prisma.recurringTask.findMany({
-      where: { active: true, reminderEnabled: true },
-      include: {
-        assignees: { select: { userId: true } },
-        logs: {
-          where: { remindedAt: null, status: { in: ["PENDING", "MISSED"] } },
-          orderBy: { periodKey: "desc" },
-          take: userId ? 6 : 20,
-        },
-      },
-    });
-
-    let sent = 0;
-    for (const t of tasks) {
-      const schedule: TaskSchedule = {
-        recurrence: t.recurrence,
-        weekday: t.weekday,
-        dayOfMonth: t.dayOfMonth,
-        monthOfYear: t.monthOfYear,
-        anchorMonth: t.anchorMonth,
-        specificDate: t.specificDate,
-      };
-      const currentPeriod = periodKeyFor(schedule, now);
-      for (const log of t.logs) {
-        if (userId && log.userId !== userId) continue;
-        // A stale PENDING from an earlier period was never synced — skip it.
-        if (log.status === "PENDING" && log.periodKey !== currentPeriod) continue;
-        if (log.periodKey !== currentPeriod && log.status === "PENDING") continue;
-        if (nowHHMM < reminderTimeOf(t)) continue;
-
-        // Claim the reminder atomically so only one render pushes it.
-        const claimed = await prisma.recurringTaskLog
-          .updateMany({ where: { id: log.id, remindedAt: null }, data: { remindedAt: now } })
-          .catch(() => ({ count: 0 }));
-        if (claimed.count === 0) continue;
-
-        if (log.status === "MISSED") {
-          await notify(
-            [log.userId],
-            "TASK_MISSED",
-            "Task missed",
-            `${t.title} was not logged for ${log.periodKey}. Log it now or skip the period.`
-          );
-        } else {
-          await notify(
-            [log.userId],
-            "TASK_REMINDER",
-            "Task due",
-            `${t.title} — log how long you spent on this ${recurrenceLabel(t.recurrence).toLowerCase()} period (${log.periodKey}).`
-          );
-        }
-        sent += 1;
-      }
-    }
-    return sent;
-  } catch (e) {
-    console.error("sendDueReminders failed:", e);
-    return 0;
-  }
+export async function sendDueReminders(_userId?: string): Promise<number> {
+  return 0;
 }
 
 export const RECURRENCE_LABELS: Record<string, string> = {

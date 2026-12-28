@@ -427,7 +427,7 @@ export function SupervisionClient({
             <div>
               <h3 className="text-base font-semibold">Allow someone or a designation to view my work</h3>
               <p className="text-xs text-muted-foreground">
-                Viewers can track and monitor your requests, post comments, and receive App &amp; Email notifications on activity.
+                Viewers can track and monitor your requests and post comments.
               </p>
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
@@ -571,7 +571,7 @@ export function SupervisionClient({
                   <Users className="h-4 w-4 text-primary" /> Assign viewers for a user
                 </h3>
                 <p className="text-xs text-muted-foreground">
-                  Allow one or more viewers (or a designation) to monitor, comment on, and get notifications for a user&apos;s work.
+                  Allow one or more viewers (or a designation) to monitor and comment on a user&apos;s work.
                 </p>
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
