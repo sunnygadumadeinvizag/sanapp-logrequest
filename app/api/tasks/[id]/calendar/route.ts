@@ -86,6 +86,7 @@ export async function GET(request: NextRequest, ctx: RouteCtx) {
     })),
     userId,
     month,
+    createdAt: task.createdAt,
     attachmentsByLogId,
   });
 

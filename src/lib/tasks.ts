@@ -455,6 +455,7 @@ export function computeTaskStats(options: {
       continue;
     }
     if (periodLog && periodLog.status === "PENDING") {
+      if (!isDueEligibleTask(schedule)) continue;
       if (isPast) {
         missedDates.push(day);
         daysMissed += 1;
@@ -467,6 +468,7 @@ export function computeTaskStats(options: {
       markWorked(day, exactLog.minutes);
       continue;
     }
+    if (!isDueEligibleTask(schedule)) continue;
     if (isPast) {
       // Completed only under a different period match already handled above.
       const completedCover =
@@ -546,6 +548,7 @@ export function buildTaskCalendar(options: {
   logs: LogLike[];
   userId: string;
   month: string; // YYYY-MM
+  createdAt?: Date | string | null;
   attachmentsByLogId?: Map<string, number>;
 }): CalendarDay[] {
   const [y, m] = options.month.split("-").map((n) => parseInt(n, 10));
@@ -564,19 +567,39 @@ export function buildTaskCalendar(options: {
     }
   }
 
+  const createdKey = options.createdAt
+    ? istDateKey(
+        typeof options.createdAt === "string"
+          ? new Date(options.createdAt)
+          : options.createdAt
+      )
+    : null;
+  const dueEligible = isDueEligibleTask(options.schedule);
+
   const days: CalendarDay[] = [];
   const todayKey = istDateKey();
   let cursor = first.getTime();
   while (cursor < next.getTime()) {
     const d = new Date(cursor);
     const date = istDateKey(d);
-    const scheduled = isScheduledDay(options.schedule, d);
+    const isBeforeCreation = Boolean(createdKey && date < createdKey);
+    const scheduled = !isBeforeCreation && dueEligible && isScheduledDay(options.schedule, d);
     const period = periodKeyFor(options.schedule, d);
-    const log =
+
+    const exactDateLog = byPeriod.get(date);
+    let log: LogLike | null =
       byWorkDate.get(date) ??
-      byPeriod.get(period) ??
-      byPeriod.get(date) ??
-      null;
+      (exactDateLog && (exactDateLog.status === "COMPLETED" || exactDateLog.status === "SKIPPED")
+        ? exactDateLog
+        : null);
+
+    if (!log && !isBeforeCreation && scheduled) {
+      const candidate = byPeriod.get(period) ?? exactDateLog ?? null;
+      if (candidate && !(candidate.status === "PENDING" && (date > todayKey || !dueEligible))) {
+        log = candidate;
+      }
+    }
+
     let status: string | null = null;
     let minutes = 0;
     let note: string | null = null;
@@ -607,7 +630,9 @@ export function buildTaskCalendar(options: {
         }
       }
     } else if (scheduled) {
-      status = date < todayKey ? "MISSED" : "PENDING";
+      if (date < todayKey) status = "MISSED";
+      else if (date === todayKey) status = "PENDING";
+      else status = null;
     }
 
     days.push({
