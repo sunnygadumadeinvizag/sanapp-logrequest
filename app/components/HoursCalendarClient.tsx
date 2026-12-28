@@ -21,7 +21,9 @@ import {
   Ticket,
   ListTodo,
   CalendarDays,
+  BarChart3,
 } from "lucide-react";
+import { EffortStackBarsView } from "./EffortStackBarsView";
 
 type HoursEntry = {
   id: string;
@@ -35,6 +37,7 @@ type HoursEntry = {
   periodKey?: string | null;
   startedAt?: string | null;
   endedAt?: string | null;
+  parentTaskTitle?: string | null;
 };
 
 type CalendarDay = {
@@ -88,6 +91,7 @@ export function HoursCalendarClient({
   initialMonth,
   viewUserId,
   title,
+  initialView = "month",
 }: {
   meId: string;
   canViewOthers?: boolean;
@@ -95,7 +99,9 @@ export function HoursCalendarClient({
   initialMonth?: string;
   viewUserId?: string;
   title?: string;
+  initialView?: "month" | "effort";
 }) {
+  const [viewMode, setViewMode] = useState<"month" | "effort">(initialView);
   const [month, setMonth] = useState(
     initialMonth || new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 7)
   );
@@ -157,6 +163,30 @@ export function HoursCalendarClient({
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex items-center rounded-md border bg-muted/30 p-0.5">
+            <button
+              type="button"
+              onClick={() => setViewMode("month")}
+              className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                viewMode === "month"
+                  ? "bg-background text-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <CalendarDays className="h-3.5 w-3.5" /> Month Grid
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode("effort")}
+              className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                viewMode === "effort"
+                  ? "bg-background text-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <BarChart3 className="h-3.5 w-3.5" /> View Effort by Calendar
+            </button>
+          </div>
           {canViewOthers && people.length > 0 && (
             <select
               className="h-9 max-w-full rounded-md border bg-background px-2 text-sm"
@@ -203,7 +233,14 @@ export function HoursCalendarClient({
         {title && <span className="text-xs text-muted-foreground">{title}</span>}
       </div>
 
-      <div className="rounded-lg border bg-card p-3 sm:p-4">
+      {viewMode === "effort" ? (
+        <EffortStackBarsView
+          userId={userId}
+          month={month}
+          onSelectDay={(d) => setSelected(d)}
+        />
+      ) : (
+        <div className="rounded-lg border bg-card p-3 sm:p-4">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-sm">
           <div className="flex flex-wrap gap-3">
             <span className="text-muted-foreground">
@@ -288,6 +325,7 @@ export function HoursCalendarClient({
           </div>
         )}
       </div>
+      )}
 
       <Dialog open={selected !== null} onOpenChange={(o) => !o && setSelected(null)}>
         <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
@@ -321,7 +359,9 @@ export function HoursCalendarClient({
                           <span className="font-medium">
                             {e.source === "REQUEST" && e.number
                               ? `REQ-${String(e.number).padStart(4, "0")} — `
-                              : ""}
+                              : e.parentTaskTitle
+                                ? `${e.parentTaskTitle} › `
+                                : ""}
                             {e.title}
                           </span>
                         </div>

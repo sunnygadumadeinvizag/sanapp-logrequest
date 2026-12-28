@@ -54,6 +54,12 @@ export default async function HoursPage({
           <a href={apiPath("/hours/calendar")} className="iipe-btn">
             Calendar
           </a>
+          <a
+            href={apiPath(`/hours/calendar?view=effort${target !== me.id ? `&user=${target}` : ""}`)}
+            className="iipe-btn secondary"
+          >
+            View Effort by Calendar
+          </a>
           {canViewOthers && (
             <a href={apiPath("/admin/hours")} className="iipe-btn">
               Hours oversight

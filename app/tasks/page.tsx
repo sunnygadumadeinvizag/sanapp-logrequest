@@ -156,6 +156,9 @@ export default async function TasksPage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <a href={apiPath("/hours/calendar?view=effort")} className="iipe-btn secondary">
+            View Effort by Calendar
+          </a>
           <a href={apiPath("/activity")} className="iipe-btn secondary">
             Recent activity
           </a>

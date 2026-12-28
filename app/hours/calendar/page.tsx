@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 export default async function HoursCalendarPage({
   searchParams,
 }: {
-  searchParams: Promise<{ user?: string; month?: string }>;
+  searchParams: Promise<{ user?: string; month?: string; view?: string }>;
 }) {
   const me = await currentUser();
   if (!me) notFound();
@@ -67,6 +67,7 @@ export default async function HoursCalendarPage({
         people={people}
         initialMonth={sp.month}
         viewUserId={target}
+        initialView={sp.view === "effort" ? "effort" : "month"}
       />
     </AppShell>
   );
