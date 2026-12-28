@@ -5,6 +5,7 @@ import { apiPath } from "sanapp-common-ui";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { DatePicker } from "./DatePicker";
 import {
   Dialog,
@@ -188,18 +189,20 @@ export function HoursCalendarClient({
             </button>
           </div>
           {canViewOthers && people.length > 0 && (
-            <select
-              className="h-9 max-w-full rounded-md border bg-background px-2 text-sm"
-              value={userId}
-              onChange={(e) => setUserId(e.target.value)}
-              aria-label="View person"
-            >
-              {people.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.id === meId ? `You — ${p.name}` : p.name}
-                </option>
-              ))}
-            </select>
+            <div className="w-56 max-w-full">
+              <SearchableSelect
+                aria-label="View person"
+                value={userId}
+                onValueChange={setUserId}
+                options={people.map((p) => ({
+                  value: p.id,
+                  label: p.id === meId ? `You — ${p.name}` : p.name,
+                }))}
+                placeholder="Select person..."
+                searchPlaceholder="Search person..."
+                className="h-9 text-sm"
+              />
+            </div>
           )}
         </div>
         <div className="flex flex-wrap items-center gap-2">

@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { DatePicker } from "./DatePicker";
 import { PaginationBar } from "./PaginationBar";
 import { Loader2, CalendarDays, RefreshCw, Search, Download } from "lucide-react";
@@ -185,35 +186,50 @@ export function AdminHoursClient({ meId }: { meId: string }) {
           />
           <span>Exclude non-work / break tasks (Lunch, Breakfast)</span>
         </label>
-        <select
-          className="h-9 rounded-md border bg-background px-2 text-xs"
-          value={dayType}
-          onChange={(e) => setDayType(e.target.value)}
-        >
-          <option value="">All day types</option>
-          <option value="workingDay">Working Day</option>
-          <option value="onLeave">On Leave</option>
-          <option value="onHoliday">On Holiday</option>
-        </select>
-        <select
-          className="h-9 rounded-md border bg-background px-2 text-xs"
-          value={location}
-          onChange={(e) => setLocation(e.target.value)}
-        >
-          <option value="">All locations</option>
-          <option value="office">From Office</option>
-          <option value="home">From Home</option>
-          <option value="away">Away from Office &amp; Home</option>
-        </select>
-        <select
-          className="h-9 rounded-md border bg-background px-2 text-xs"
-          value={timing}
-          onChange={(e) => setTiming(e.target.value)}
-        >
-          <option value="">All timings</option>
-          <option value="officeHours">During Office Hours (09:00–18:00)</option>
-          <option value="beyondHours">Beyond Office Hours</option>
-        </select>
+        <div className="w-40">
+          <SearchableSelect
+            value={dayType}
+            onValueChange={setDayType}
+            options={[
+              { value: "", label: "All day types" },
+              { value: "workingDay", label: "Working Day" },
+              { value: "onLeave", label: "On Leave" },
+              { value: "onHoliday", label: "On Holiday" },
+            ]}
+            placeholder="All day types"
+            searchPlaceholder="Search day type..."
+            className="h-9 text-xs"
+          />
+        </div>
+        <div className="w-48">
+          <SearchableSelect
+            value={location}
+            onValueChange={setLocation}
+            options={[
+              { value: "", label: "All locations" },
+              { value: "office", label: "From Office" },
+              { value: "home", label: "From Home" },
+              { value: "away", label: "Away from Office & Home" },
+            ]}
+            placeholder="All locations"
+            searchPlaceholder="Search location..."
+            className="h-9 text-xs"
+          />
+        </div>
+        <div className="w-56">
+          <SearchableSelect
+            value={timing}
+            onValueChange={setTiming}
+            options={[
+              { value: "", label: "All timings" },
+              { value: "officeHours", label: "During Office Hours (09:00–18:00)" },
+              { value: "beyondHours", label: "Beyond Office Hours" },
+            ]}
+            placeholder="All timings"
+            searchPlaceholder="Search timing..."
+            className="h-9 text-xs"
+          />
+        </div>
       </div>
 
       {data && (

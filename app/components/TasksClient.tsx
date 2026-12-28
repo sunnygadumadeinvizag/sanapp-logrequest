@@ -20,13 +20,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import {
   Loader2,
   Pencil,
@@ -942,23 +936,17 @@ export function TasksClient({
             </div>
             <div className="space-y-2">
               <Label>Main task (optional — 2 levels max)</Label>
-              <Select
-                value={editParentTaskId || "__NONE__"}
-                onValueChange={(v) => setEditParentTaskId(v === "__NONE__" ? "" : v)}
+              <SearchableSelect
+                value={editParentTaskId}
+                onValueChange={setEditParentTaskId}
                 disabled={editTargetHasSubTasks}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="None (Main task)" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__NONE__">None (Main task)</SelectItem>
-                  {eligibleEditParents.map((pt) => (
-                    <SelectItem key={pt.id} value={pt.id}>
-                      {pt.title}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                options={[
+                  { value: "", label: "None (Main task)" },
+                  ...eligibleEditParents.map((pt) => ({ value: pt.id, label: pt.title })),
+                ]}
+                placeholder="None (Main task)"
+                searchPlaceholder="Search main tasks..."
+              />
               {editTargetHasSubTasks && (
                 <p className="text-xs text-muted-foreground">
                   This main task already has sub-tasks and cannot be nested under another task.
@@ -968,34 +956,24 @@ export function TasksClient({
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label>Repeats</Label>
-                <Select value={editRecurrence} onValueChange={setEditRecurrence}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {Object.entries(REC_LABELS).map(([v, l]) => (
-                      <SelectItem key={v} value={v}>
-                        {l}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <SearchableSelect
+                  value={editRecurrence}
+                  onValueChange={setEditRecurrence}
+                  options={Object.entries(REC_LABELS).map(([v, l]) => ({ value: v, label: l }))}
+                  placeholder="Select schedule..."
+                  searchPlaceholder="Search schedule..."
+                />
               </div>
               {editRecurrence === "WEEKLY" && (
                 <div className="space-y-2">
                   <Label>Day of week</Label>
-                  <Select value={editWeekday} onValueChange={setEditWeekday}>
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {DAY_NAMES.map((d, i) => (
-                        <SelectItem key={i} value={String(i)}>
-                          {d}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  <SearchableSelect
+                    value={editWeekday}
+                    onValueChange={setEditWeekday}
+                    options={DAY_NAMES.map((d, i) => ({ value: String(i), label: d }))}
+                    placeholder="Select day..."
+                    searchPlaceholder="Search day..."
+                  />
                 </div>
               )}
               {(editRecurrence === "ONE_TIME" || editRecurrence === "OPEN") && (
@@ -1037,35 +1015,25 @@ export function TasksClient({
               {editRecurrence === "YEARLY" && (
                 <div className="space-y-2">
                   <Label>Month</Label>
-                  <Select value={editMonthOfYear} onValueChange={setEditMonthOfYear}>
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {MONTHS.slice(1).map((m, i) => (
-                        <SelectItem key={i + 1} value={String(i + 1)}>
-                          {m}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  <SearchableSelect
+                    value={editMonthOfYear}
+                    onValueChange={setEditMonthOfYear}
+                    options={MONTHS.slice(1).map((m, i) => ({ value: String(i + 1), label: m }))}
+                    placeholder="Select month..."
+                    searchPlaceholder="Search month..."
+                  />
                 </div>
               )}
               {(editRecurrence === "QUARTERLY" || editRecurrence === "HALF_YEARLY") && (
                 <div className="space-y-2">
                   <Label>Cycle starts in</Label>
-                  <Select value={editAnchorMonth} onValueChange={setEditAnchorMonth}>
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {MONTHS.slice(1).map((m, i) => (
-                        <SelectItem key={i + 1} value={String(i + 1)}>
-                          {m}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  <SearchableSelect
+                    value={editAnchorMonth}
+                    onValueChange={setEditAnchorMonth}
+                    options={MONTHS.slice(1).map((m, i) => ({ value: String(i + 1), label: m }))}
+                    placeholder="Select month..."
+                    searchPlaceholder="Search month..."
+                  />
                 </div>
               )}
             </div>

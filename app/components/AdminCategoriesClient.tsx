@@ -17,13 +17,6 @@ import {
 } from "@/components/ui/dialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { SearchableSelect } from "@/components/ui/searchable-select";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Loader2, Plus, Trash2, ChevronDown, ChevronUp, UserPlus } from "lucide-react";
 
 const ALL_ROLES = ["STAFF_TEACHING", "STAFF_NON_TEACHING", "STUDENT", "SCHOLAR", "GUEST"];
@@ -557,16 +550,14 @@ export function AdminCategoriesClient({ initialCategories, ssoUsers }: { initial
           <div className="space-y-3">
             <div className="space-y-2">
               <Label htmlFor="poc-role">Primary role (SSO)</Label>
-              <Select value={pocRole || undefined} onValueChange={(v) => { setPocRole(v); setPocUsername(""); }}>
-                <SelectTrigger id="poc-role">
-                  <SelectValue placeholder="Select a primary role" />
-                </SelectTrigger>
-                <SelectContent>
-                  {ALL_ROLES.map((r) => (
-                    <SelectItem key={r} value={r}>{PRIMARY_ROLE_LABELS[r] ?? r}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <SearchableSelect
+                id="poc-role"
+                value={pocRole}
+                onValueChange={(v) => { setPocRole(v); setPocUsername(""); }}
+                options={ALL_ROLES.map((r) => ({ value: r, label: PRIMARY_ROLE_LABELS[r] ?? r }))}
+                placeholder="Select a primary role"
+                searchPlaceholder="Search primary role..."
+              />
             </div>
             <div className="space-y-2">
               <Label htmlFor="poc-user">Person by name</Label>

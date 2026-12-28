@@ -9,13 +9,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SearchableSelect } from "@/components/ui/searchable-select";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { PaginationBar } from "./PaginationBar";
 import { Loader2, Plus, Trash2, Users } from "lucide-react";
 
@@ -336,25 +329,20 @@ export function SupervisionClient({
               <Label htmlFor="supStatus" className="mb-1.5 block text-xs font-medium text-muted-foreground">
                 Status
               </Label>
-              <Select
-                value={statusFilter || "__ALL__"}
+              <SearchableSelect
+                id="supStatus"
+                value={statusFilter}
                 onValueChange={(v) => {
-                  setStatusFilter(v === "__ALL__" ? "" : v);
+                  setStatusFilter(v);
                   setWorkPage(1);
                 }}
-              >
-                <SelectTrigger id="supStatus">
-                  <SelectValue placeholder="All statuses" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__ALL__">All statuses</SelectItem>
-                  {Object.entries(STATUS_LABELS).map(([k, l]) => (
-                    <SelectItem key={k} value={k}>
-                      {l}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                options={[
+                  { value: "", label: "All statuses" },
+                  ...Object.entries(STATUS_LABELS).map(([k, l]) => ({ value: k, label: l })),
+                ]}
+                placeholder="All statuses"
+                searchPlaceholder="Search status..."
+              />
             </div>
           </div>
 
@@ -468,22 +456,17 @@ export function SupervisionClient({
 
               <div className="space-y-2">
                 <Label htmlFor="selfSupRole">Or by designation / primary role</Label>
-                <Select
-                  value={selfRole || "__NONE__"}
-                  onValueChange={(v) => setSelfRole(v === "__NONE__" ? "" : v)}
-                >
-                  <SelectTrigger id="selfSupRole">
-                    <SelectValue placeholder="Optional designation" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="__NONE__">None</SelectItem>
-                    {DESIGNATIONS.map((d) => (
-                      <SelectItem key={d.value} value={d.value}>
-                        {d.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <SearchableSelect
+                  id="selfSupRole"
+                  value={selfRole}
+                  onValueChange={setSelfRole}
+                  options={[
+                    { value: "", label: "None" },
+                    ...DESIGNATIONS.map((d) => ({ value: d.value, label: d.label })),
+                  ]}
+                  placeholder="Optional designation"
+                  searchPlaceholder="Search designation..."
+                />
               </div>
 
               <div className="space-y-2 sm:col-span-2">
@@ -622,22 +605,17 @@ export function SupervisionClient({
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="adminSupRole">Or viewer designation</Label>
-                  <Select
-                    value={adminRole || "__NONE__"}
-                    onValueChange={(v) => setAdminRole(v === "__NONE__" ? "" : v)}
-                  >
-                    <SelectTrigger id="adminSupRole">
-                      <SelectValue placeholder="Optional designation" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="__NONE__">None</SelectItem>
-                      {DESIGNATIONS.map((d) => (
-                        <SelectItem key={d.value} value={d.value}>
-                          {d.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  <SearchableSelect
+                    id="adminSupRole"
+                    value={adminRole}
+                    onValueChange={setAdminRole}
+                    options={[
+                      { value: "", label: "None" },
+                      ...DESIGNATIONS.map((d) => ({ value: d.value, label: d.label })),
+                    ]}
+                    placeholder="Optional designation"
+                    searchPlaceholder="Search designation..."
+                  />
                 </div>
                 <div className="space-y-2 sm:col-span-2">
                   <Label htmlFor="adminNote">Note (optional)</Label>

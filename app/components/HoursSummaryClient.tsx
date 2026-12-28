@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { DatePicker } from "./DatePicker";
 import { PaginationBar } from "./PaginationBar";
 import { Loader2, Ticket, ListTodo, RefreshCw, Download, X } from "lucide-react";
@@ -183,20 +184,20 @@ export function HoursSummaryClient({
 
       <div className="flex flex-wrap items-end gap-3">
         {canViewOthers && people.length > 0 && (
-          <div className="space-y-1">
+          <div className="w-56 space-y-1">
             <Label htmlFor="hs-user" className="text-xs">Person</Label>
-            <select
+            <SearchableSelect
               id="hs-user"
-              className="h-9 max-w-[14rem] rounded-md border bg-background px-2 text-sm"
               value={userId}
-              onChange={(e) => setUserId(e.target.value)}
-            >
-              {people.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.id === meId ? `You — ${p.name}` : p.name}
-                </option>
-              ))}
-            </select>
+              onValueChange={setUserId}
+              options={people.map((p) => ({
+                value: p.id,
+                label: p.id === meId ? `You — ${p.name}` : p.name,
+              }))}
+              placeholder="Select person..."
+              searchPlaceholder="Search person..."
+              className="h-9 text-sm"
+            />
           </div>
         )}
         <div className="space-y-1">
@@ -228,68 +229,73 @@ export function HoursSummaryClient({
           />
           <span>Exclude non-work / break tasks (Lunch, Breakfast)</span>
         </label>
-        <div className="space-y-1">
+        <div className="w-40 space-y-1">
           <Label className="text-[11px]">Day Type</Label>
-          <select
-            className="block h-9 rounded-md border bg-background px-2 text-xs"
+          <SearchableSelect
             value={dayType}
-            onChange={(e) => setDayType(e.target.value)}
-          >
-            <option value="">All day types</option>
-            <option value="workingDay">Working Day</option>
-            <option value="onLeave">On Leave</option>
-            <option value="onHoliday">On Holiday</option>
-          </select>
+            onValueChange={setDayType}
+            options={[
+              { value: "", label: "All day types" },
+              { value: "workingDay", label: "Working Day" },
+              { value: "onLeave", label: "On Leave" },
+              { value: "onHoliday", label: "On Holiday" },
+            ]}
+            placeholder="All day types"
+            searchPlaceholder="Search day type..."
+            className="h-9 text-xs"
+          />
         </div>
-        <div className="space-y-1">
+        <div className="w-48 space-y-1">
           <Label className="text-[11px]">Location</Label>
-          <select
-            className="block h-9 rounded-md border bg-background px-2 text-xs"
+          <SearchableSelect
             value={location}
-            onChange={(e) => setLocation(e.target.value)}
-          >
-            <option value="">All locations</option>
-            <option value="office">From Office</option>
-            <option value="home">From Home</option>
-            <option value="away">Away from Office &amp; Home</option>
-          </select>
+            onValueChange={setLocation}
+            options={[
+              { value: "", label: "All locations" },
+              { value: "office", label: "From Office" },
+              { value: "home", label: "From Home" },
+              { value: "away", label: "Away from Office & Home" },
+            ]}
+            placeholder="All locations"
+            searchPlaceholder="Search location..."
+            className="h-9 text-xs"
+          />
         </div>
-        <div className="space-y-1">
+        <div className="w-56 space-y-1">
           <Label className="text-[11px]">Timing</Label>
-          <select
-            className="block h-9 rounded-md border bg-background px-2 text-xs"
+          <SearchableSelect
             value={timing}
-            onChange={(e) => setTiming(e.target.value)}
-          >
-            <option value="">All timings</option>
-            <option value="officeHours">During Office Hours (09:00–18:00)</option>
-            <option value="beyondHours">Beyond Office Hours</option>
-          </select>
+            onValueChange={setTiming}
+            options={[
+              { value: "", label: "All timings" },
+              { value: "officeHours", label: "During Office Hours (09:00–18:00)" },
+              { value: "beyondHours", label: "Beyond Office Hours" },
+            ]}
+            placeholder="All timings"
+            searchPlaceholder="Search timing..."
+            className="h-9 text-xs"
+          />
         </div>
         {data?.availableTasks && data.availableTasks.length > 0 && (
-          <div className="space-y-1">
+          <div className="w-56 space-y-1">
             <Label className="text-[11px]">Exclude specific task</Label>
-            <select
-              className="block h-9 max-w-[14rem] rounded-md border bg-background px-2 text-xs"
+            <SearchableSelect
               value=""
-              onChange={(e) => {
-                const id = e.target.value;
+              onValueChange={(id) => {
                 if (id && !excludeTaskIds.includes(id)) {
                   setExcludeTaskIds((prev) => [...prev, id]);
                 }
               }}
-            >
-              <option value="">+ Exclude task…</option>
-              {data.availableTasks
+              options={data.availableTasks
                 .filter((t) => !excludeTaskIds.includes(t.id))
-                .map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.parentTaskTitle ? `${t.parentTaskTitle} › ` : ""}
-                    {t.title}
-                    {t.excludeFromWorkHours ? " (Break)" : ""}
-                  </option>
-                ))}
-            </select>
+                .map((t) => ({
+                  value: t.id,
+                  label: `${t.parentTaskTitle ? `${t.parentTaskTitle} › ` : ""}${t.title}${t.excludeFromWorkHours ? " (Break)" : ""}`,
+                }))}
+              placeholder="+ Exclude task…"
+              searchPlaceholder="Search tasks to exclude..."
+              className="h-9 text-xs"
+            />
           </div>
         )}
         {excludeTaskIds.length > 0 && (

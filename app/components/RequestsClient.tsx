@@ -7,6 +7,7 @@ import { STATUS_LABELS } from "@/lib/labels";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { PaginationBar } from "./PaginationBar";
 import { Loader2, Search } from "lucide-react";
 
@@ -89,32 +90,38 @@ export function RequestsClient({
             }}
           />
         </div>
-        <select
-          className="h-9 rounded-md border bg-background px-2 text-sm"
-          value={status}
-          onChange={(e) => {
-            setStatus(e.target.value);
-            setPage(1);
-          }}
-        >
-          <option value="">All statuses</option>
-          {Object.entries(STATUS_LABELS).map(([k, v]) => (
-            <option key={k} value={k}>{v}</option>
-          ))}
-        </select>
-        <select
-          className="h-9 rounded-md border bg-background px-2 text-sm"
-          value={categoryId}
-          onChange={(e) => {
-            setCategoryId(e.target.value);
-            setPage(1);
-          }}
-        >
-          <option value="">All categories</option>
-          {categories.map((c) => (
-            <option key={c.id} value={c.id}>{c.name}</option>
-          ))}
-        </select>
+        <div className="w-44">
+          <SearchableSelect
+            value={status}
+            onValueChange={(v) => {
+              setStatus(v);
+              setPage(1);
+            }}
+            options={[
+              { value: "", label: "All statuses" },
+              ...Object.entries(STATUS_LABELS).map(([k, v]) => ({ value: k, label: v })),
+            ]}
+            placeholder="All statuses"
+            searchPlaceholder="Search status..."
+            className="h-9 text-sm"
+          />
+        </div>
+        <div className="w-48">
+          <SearchableSelect
+            value={categoryId}
+            onValueChange={(v) => {
+              setCategoryId(v);
+              setPage(1);
+            }}
+            options={[
+              { value: "", label: "All categories" },
+              ...categories.map((c) => ({ value: c.id, label: c.name })),
+            ]}
+            placeholder="All categories"
+            searchPlaceholder="Search category..."
+            className="h-9 text-sm"
+          />
+        </div>
       </div>
 
       <div className="rounded-lg border bg-card">

@@ -6,6 +6,7 @@ import { apiPath } from "sanapp-common-ui";
 import { STATUS_LABELS, fmtMinutes, fmtRequestNumber } from "@/lib/labels";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { PaginationBar } from "./PaginationBar";
 import { Loader2, Search } from "lucide-react";
 
@@ -95,14 +96,32 @@ export function AdminTrackingClient() {
           <Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input placeholder="Search title, REQ number, user…" className="pl-8" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
         </div>
-        <select className="h-9 rounded-md border bg-background px-2 text-sm" value={categoryId} onChange={(e) => { setCategoryId(e.target.value); setPage(1); }}>
-          <option value="">All categories</option>
-          {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
-        <select className="h-9 rounded-md border bg-background px-2 text-sm" value={userId} onChange={(e) => { setUserId(e.target.value); setPage(1); }}>
-          <option value="">All users</option>
-          {users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
-        </select>
+        <div className="w-48">
+          <SearchableSelect
+            value={categoryId}
+            onValueChange={(v) => { setCategoryId(v); setPage(1); }}
+            options={[
+              { value: "", label: "All categories" },
+              ...categories.map((c) => ({ value: c.id, label: c.name })),
+            ]}
+            placeholder="All categories"
+            searchPlaceholder="Search categories..."
+            className="h-9 text-sm"
+          />
+        </div>
+        <div className="w-48">
+          <SearchableSelect
+            value={userId}
+            onValueChange={(v) => { setUserId(v); setPage(1); }}
+            options={[
+              { value: "", label: "All users" },
+              ...users.map((u) => ({ value: u.id, label: u.name })),
+            ]}
+            placeholder="All users"
+            searchPlaceholder="Search users..."
+            className="h-9 text-sm"
+          />
+        </div>
       </div>
 
       {/* POC workload summary */}

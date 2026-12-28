@@ -1,6 +1,7 @@
 "use client";
 
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 
 /**
  * Reusable client pagination bar for tables & report lists.
@@ -33,23 +34,20 @@ export function PaginationBar({
       </span>
       <div className="flex flex-wrap items-center gap-3">
         {onPageSizeChange && (
-          <label className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5">
             <span>Rows:</span>
-            <select
-              value={pageSize}
-              onChange={(e) => {
-                onPageSizeChange(Number(e.target.value));
+            <SearchableSelect
+              value={String(pageSize)}
+              onValueChange={(v) => {
+                onPageSizeChange(Number(v));
                 onPageChange(1);
               }}
-              className="h-7 rounded border border-slate-200 bg-white px-2 text-xs text-slate-800"
-            >
-              {pageSizeOptions.map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))}
-            </select>
-          </label>
+              options={pageSizeOptions.map((n) => ({ value: String(n), label: String(n) }))}
+              searchPlaceholder="Rows..."
+              className="h-7 w-20 px-2 text-xs"
+              contentClassName="min-w-[110px]"
+            />
+          </div>
         )}
         <div className="flex items-center gap-1">
           <button

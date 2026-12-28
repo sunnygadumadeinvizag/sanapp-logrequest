@@ -5,6 +5,7 @@ import { apiPath } from "sanapp-common-ui";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { PaginationBar } from "./PaginationBar";
 import {
   ArrowRight,
@@ -250,21 +251,23 @@ export function RecentActivityClient({
           </div>
 
           {canViewOthers && users.length > 0 && (
-            <select
-              value={userId}
-              onChange={(e) => {
-                setUserId(e.target.value);
-                setPage(1);
-              }}
-              aria-label="Filter by user"
-              className="h-9 rounded-md border bg-background px-2.5 text-sm"
-            >
-              {users.map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.id === meId ? `${u.name} (You)` : `${u.name} (@${u.username})`}
-                </option>
-              ))}
-            </select>
+            <div className="w-56">
+              <SearchableSelect
+                aria-label="Filter by user"
+                value={userId}
+                onValueChange={(v) => {
+                  setUserId(v);
+                  setPage(1);
+                }}
+                options={users.map((u) => ({
+                  value: u.id,
+                  label: u.id === meId ? `${u.name} (You)` : `${u.name} (@${u.username})`,
+                }))}
+                placeholder="Select user..."
+                searchPlaceholder="Search user..."
+                className="h-9 text-sm"
+              />
+            </div>
           )}
         </div>
       </div>

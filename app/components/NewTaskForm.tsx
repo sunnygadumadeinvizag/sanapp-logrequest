@@ -9,13 +9,7 @@ import { Label } from "@/components/ui/label";
 import { DatePicker } from "./DatePicker";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Loader2, Search } from "lucide-react";
 
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -186,22 +180,16 @@ export function NewTaskForm({
 
       <div className="space-y-1.5">
         <Label>Main task (optional — leave blank to create a Main task)</Label>
-        <Select
-          value={parentTaskId || "__NONE__"}
-          onValueChange={(v) => setParentTaskId(v === "__NONE__" ? "" : v)}
-        >
-          <SelectTrigger>
-            <SelectValue placeholder="None — create as Main task" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="__NONE__">None — create as Main task</SelectItem>
-            {parentTasks.map((pt) => (
-              <SelectItem key={pt.id} value={pt.id}>
-                {pt.title}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <SearchableSelect
+          value={parentTaskId}
+          onValueChange={setParentTaskId}
+          options={[
+            { value: "", label: "None — create as Main task" },
+            ...parentTasks.map((pt) => ({ value: pt.id, label: pt.title })),
+          ]}
+          placeholder="None — create as Main task"
+          searchPlaceholder="Search main tasks..."
+        />
         <p className="text-xs text-muted-foreground">
           Two levels only: Main Task → Sub-task. Effort logged under a sub-task automatically rolls up to its main task totals in Reports &amp; Hours.
         </p>
@@ -221,41 +209,28 @@ export function NewTaskForm({
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-1.5">
           <Label>Schedule / Repeats</Label>
-          <Select
+          <SearchableSelect
             value={recurrence}
             onValueChange={(v) => {
               setRecurrence(v);
               if (v !== "OPEN" && v !== "ONE_TIME") setReminder(true);
             }}
-          >
-            <SelectTrigger>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {RECURRENCES.map((r) => (
-                <SelectItem key={r.value} value={r.value}>
-                  {r.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+            options={RECURRENCES}
+            placeholder="Select schedule..."
+            searchPlaceholder="Search schedule..."
+          />
         </div>
 
         {recurrence === "WEEKLY" && (
           <div className="space-y-1.5">
             <Label>Day of week</Label>
-            <Select value={weekday} onValueChange={setWeekday}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {DAY_NAMES.map((d, i) => (
-                  <SelectItem key={i} value={String(i)}>
-                    {d}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <SearchableSelect
+              value={weekday}
+              onValueChange={setWeekday}
+              options={DAY_NAMES.map((d, i) => ({ value: String(i), label: d }))}
+              placeholder="Select day..."
+              searchPlaceholder="Search day..."
+            />
           </div>
         )}
 
@@ -303,36 +278,26 @@ export function NewTaskForm({
         {recurrence === "YEARLY" && (
           <div className="space-y-1.5">
             <Label>Month</Label>
-            <Select value={monthOfYear} onValueChange={setMonthOfYear}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {MONTHS.slice(1).map((m, i) => (
-                  <SelectItem key={i + 1} value={String(i + 1)}>
-                    {m}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <SearchableSelect
+              value={monthOfYear}
+              onValueChange={setMonthOfYear}
+              options={MONTHS.slice(1).map((m, i) => ({ value: String(i + 1), label: m }))}
+              placeholder="Select month..."
+              searchPlaceholder="Search month..."
+            />
           </div>
         )}
 
         {(recurrence === "QUARTERLY" || recurrence === "HALF_YEARLY") && (
           <div className="space-y-1.5">
             <Label>Cycle starts in</Label>
-            <Select value={anchorMonth} onValueChange={setAnchorMonth}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {MONTHS.slice(1).map((m, i) => (
-                  <SelectItem key={i + 1} value={String(i + 1)}>
-                    {m}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <SearchableSelect
+              value={anchorMonth}
+              onValueChange={setAnchorMonth}
+              options={MONTHS.slice(1).map((m, i) => ({ value: String(i + 1), label: m }))}
+              placeholder="Select month..."
+              searchPlaceholder="Search month..."
+            />
             <p className="text-xs text-muted-foreground">
               {recurrence === "QUARTERLY"
                 ? "Quarterly runs every 3 months from this month."

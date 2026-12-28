@@ -19,13 +19,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -813,19 +806,14 @@ export function RequestDetailClient({
           <div className="space-y-3">
             <div className="space-y-2">
               <Label htmlFor="move-role">Primary role (SSO)</Label>
-              <Select
-                value={moveRole || undefined}
+              <SearchableSelect
+                id="move-role"
+                value={moveRole}
                 onValueChange={(v) => { setMoveRole(v); setMovePoc(""); }}
-              >
-                <SelectTrigger id="move-role">
-                  <SelectValue placeholder="Any primary role" />
-                </SelectTrigger>
-                <SelectContent>
-                  {roles.map((r) => (
-                    <SelectItem key={r} value={r}>{r.replace(/_/g, " ").toLowerCase()}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                options={roles.map((r) => ({ value: r, label: r.replace(/_/g, " ").toLowerCase() }))}
+                placeholder="Any primary role"
+                searchPlaceholder="Search primary role..."
+              />
             </div>
             <div className="space-y-2">
               <Label htmlFor="move-poc">Person by name</Label>
@@ -876,19 +864,14 @@ export function RequestDetailClient({
           <div className="space-y-3">
             <div className="space-y-2">
               <Label htmlFor="worker-role">Primary role (SSO)</Label>
-              <Select
-                value={workerRole || undefined}
+              <SearchableSelect
+                id="worker-role"
+                value={workerRole}
                 onValueChange={(v) => { setWorkerRole(v); setWorkerUser(""); }}
-              >
-                <SelectTrigger id="worker-role">
-                  <SelectValue placeholder="Select a primary role" />
-                </SelectTrigger>
-                <SelectContent>
-                  {workerRoles.map((r) => (
-                    <SelectItem key={r} value={r}>{r.replace(/_/g, " ").toLowerCase()}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                options={workerRoles.map((r) => ({ value: r, label: r.replace(/_/g, " ").toLowerCase() }))}
+                placeholder="Select a primary role"
+                searchPlaceholder="Search primary role..."
+              />
             </div>
             <div className="space-y-2">
               <Label htmlFor="worker-user">Person by name</Label>

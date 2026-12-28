@@ -18,13 +18,6 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SearchableSelect } from "@/components/ui/searchable-select";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { DatePicker } from "./DatePicker";
 import { EffortBreakdownEditor } from "./EffortBreakdownEditor";
@@ -1546,14 +1539,18 @@ export function MyTasksCalendarClient() {
                       <Label className="text-xs font-medium">Task</Label>
                       <button
                         type="button"
-                        onClick={() => setQuickTaskOpen((v) => !v)}
+                        onClick={() => {
+                          setQuickTaskOpen((v) => !v);
+                          setQuickTaskTitle("");
+                          setQuickTaskParentId("");
+                        }}
                         className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
                       >
                         <Sparkles className="h-3 w-3" />
                         {quickTaskOpen ? "Cancel" : "+ Quick personal task"}
                       </button>
                     </div>
-                    {quickTaskOpen && (
+                    {quickTaskOpen ? (
                       <div className="space-y-2 rounded-md border bg-muted/30 p-2">
                         <div className="flex gap-2">
                           <Input
@@ -1575,34 +1572,36 @@ export function MyTasksCalendarClient() {
                           </Button>
                         </div>
                         {mainTaskOptions.length > 0 && (
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
                             <Label className="shrink-0 text-[11px] text-muted-foreground">
                               Under main task (optional):
                             </Label>
-                            <select
-                              className="h-8 flex-1 rounded-md border bg-background px-2 text-xs"
-                              value={quickTaskParentId}
-                              onChange={(e) => setQuickTaskParentId(e.target.value)}
-                            >
-                              <option value="">None — create as Main task</option>
-                              {mainTaskOptions.map((mt) => (
-                                <option key={mt.id} value={mt.id}>
-                                  {mt.title}
-                                </option>
-                              ))}
-                            </select>
+                            <div className="min-w-0 flex-1">
+                              <SearchableSelect
+                                options={[
+                                  { value: "", label: "None — create as Main task" },
+                                  ...mainTaskOptions.map((mt) => ({ value: mt.id, label: mt.title })),
+                                ]}
+                                value={quickTaskParentId}
+                                onValueChange={setQuickTaskParentId}
+                                placeholder="None — create as Main task"
+                                searchPlaceholder="Search main tasks..."
+                                className="h-8 text-xs"
+                              />
+                            </div>
                           </div>
                         )}
                       </div>
+                    ) : (
+                      <SearchableSelect
+                        options={taskOptions}
+                        value={targetId}
+                        onValueChange={setTargetId}
+                        placeholder="Select a task..."
+                        searchPlaceholder="Search tasks..."
+                        emptyText="No active tasks found — use Quick personal task above"
+                      />
                     )}
-                    <SearchableSelect
-                      options={taskOptions}
-                      value={targetId}
-                      onValueChange={setTargetId}
-                      placeholder="Select a task..."
-                      searchPlaceholder="Search tasks..."
-                      emptyText="No active tasks found — use Quick personal task above"
-                    />
                   </div>
                 ) : (
                   <div className="space-y-1.5">
@@ -1655,36 +1654,24 @@ export function MyTasksCalendarClient() {
                 </div>
                 <DatePicker value={formDate} onChange={setFormDate} className="w-full" />
                 <div className="grid grid-cols-2 gap-2">
-                  <Select
+                  <SearchableSelect
+                    options={TIME_START_OPTIONS}
                     value={String(startMin)}
                     onValueChange={(v) => handleStartMinChange(Number(v))}
-                  >
-                    <SelectTrigger className="h-9">
-                      <SelectValue placeholder="From" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {TIME_START_OPTIONS.map((o) => (
-                        <SelectItem key={o.value} value={o.value}>
-                          {o.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <Select
+                    placeholder="From"
+                    searchPlaceholder="Search time..."
+                    className="h-9"
+                    contentClassName="min-w-[140px]"
+                  />
+                  <SearchableSelect
+                    options={TIME_END_OPTIONS.filter((o) => Number(o.value) > startMin)}
                     value={String(endMin)}
                     onValueChange={(v) => handleEndMinChange(Number(v))}
-                  >
-                    <SelectTrigger className="h-9">
-                      <SelectValue placeholder="To" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {TIME_END_OPTIONS.filter((o) => Number(o.value) > startMin).map((o) => (
-                        <SelectItem key={o.value} value={o.value}>
-                          {o.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                    placeholder="To"
+                    searchPlaceholder="Search time..."
+                    className="h-9"
+                    contentClassName="min-w-[140px]"
+                  />
                 </div>
               </div>
 

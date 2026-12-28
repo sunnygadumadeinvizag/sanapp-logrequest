@@ -46,6 +46,10 @@ export type SearchableSelectProps = {
   "aria-label"?: string;
 };
 
+function stopEventPropagation(e: Event) {
+  e.stopPropagation();
+}
+
 /**
  * Unified Searchable Dropdown aligned with academics-management-system's
  * SearchableCombobox: clean shadcn Button trigger, live search input,
@@ -66,7 +70,7 @@ export function SearchableSelect({
   required = false,
   loading = false,
   onSearchChange,
-  maxResults = 100,
+  maxResults = 250,
   searchThreshold = 0,
   autoSubmit = false,
   id,
@@ -83,7 +87,18 @@ export function SearchableSelect({
   const [active, setActive] = React.useState(0);
 
   const inputRef = React.useRef<HTMLInputElement>(null);
-  const listRef = React.useRef<HTMLDivElement>(null);
+  const listRef = React.useRef<HTMLDivElement | null>(null);
+  const setListNode = React.useCallback((node: HTMLDivElement | null) => {
+    if (listRef.current) {
+      listRef.current.removeEventListener("wheel", stopEventPropagation);
+      listRef.current.removeEventListener("touchmove", stopEventPropagation);
+    }
+    listRef.current = node;
+    if (node) {
+      node.addEventListener("wheel", stopEventPropagation, { passive: true });
+      node.addEventListener("touchmove", stopEventPropagation, { passive: true });
+    }
+  }, []);
   const formInputRef = React.useRef<HTMLInputElement>(null);
   const listId = `${React.useId()}-list`;
 
@@ -271,11 +286,11 @@ export function SearchableSelect({
         ) : null}
 
         <div
-          ref={listRef}
+          ref={setListNode}
           id={listId}
           role="listbox"
           tabIndex={-1}
-          className="max-h-64 overflow-y-auto p-1 outline-none"
+          className="max-h-64 overflow-y-auto overscroll-contain p-1 outline-none"
         >
           {loading ? (
             <div className="flex items-center justify-center gap-2 px-3 py-6 text-sm text-muted-foreground">

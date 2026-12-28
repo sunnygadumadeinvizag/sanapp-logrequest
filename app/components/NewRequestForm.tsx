@@ -7,6 +7,7 @@ import { PRIORITY_LABELS } from "@/lib/labels";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Loader2, Upload, X } from "lucide-react";
 
 type Cat = {
@@ -197,19 +198,20 @@ export function NewRequestForm({
 
       <div className="space-y-1.5">
         <Label htmlFor="asset">Against my asset (optional)</Label>
-        <select
+        <SearchableSelect
           id="asset"
-          className="h-9 w-full rounded-md border bg-background px-2 text-sm"
           value={assetTag}
-          onChange={(e) => pickAsset(e.target.value)}
-        >
-          <option value="">— no asset —</option>
-          {myAssets.map((a) => (
-            <option key={a.id} value={a.tag}>
-              {a.tag} — {a.name}{a.section ? ` (${a.section})` : ""}
-            </option>
-          ))}
-        </select>
+          onValueChange={pickAsset}
+          options={[
+            { value: "", label: "— no asset —" },
+            ...myAssets.map((a) => ({
+              value: a.tag,
+              label: `${a.tag} — ${a.name}${a.section ? ` (${a.section})` : ""}`,
+            })),
+          ]}
+          placeholder="— no asset —"
+          searchPlaceholder="Search asset tag or name..."
+        />
         <p className="text-xs text-muted-foreground">
           Pick an asset issued to you — its section and sub-category are selected automatically, and the section&apos;s POC takes care of the request.
         </p>
@@ -218,37 +220,35 @@ export function NewRequestForm({
       <div className="grid gap-4 md:grid-cols-2">
         <div className="space-y-1.5">
           <Label htmlFor="cat">Category *</Label>
-          <select
+          <SearchableSelect
             id="cat"
-            className="h-9 w-full rounded-md border bg-background px-2 text-sm"
             value={categoryId}
-            onChange={(e) => {
-              setCategoryId(e.target.value);
+            onValueChange={(v) => {
+              setCategoryId(v);
               setSubCategoryId("");
               setAgainstUsername("");
             }}
-          >
-            {eligibleCats.length === 0 && <option value="">No categories available for your role</option>}
-            {eligibleCats.map((c) => (
-              <option key={c.id} value={c.id}>{c.name}</option>
-            ))}
-          </select>
+            options={eligibleCats.map((c) => ({ value: c.id, label: c.name }))}
+            placeholder="Select category..."
+            searchPlaceholder="Search category..."
+            emptyText="No categories available for your role"
+          />
           {cat?.description && <p className="text-xs text-muted-foreground">{cat.description}</p>}
         </div>
 
         <div className="space-y-1.5">
           <Label htmlFor="sub">Sub-category</Label>
-          <select
+          <SearchableSelect
             id="sub"
-            className="h-9 w-full rounded-md border bg-background px-2 text-sm"
             value={subCategoryId}
-            onChange={(e) => setSubCategoryId(e.target.value)}
-          >
-            <option value="">— none —</option>
-            {(cat?.subCategories ?? []).map((s) => (
-              <option key={s.id} value={s.id}>{s.name}</option>
-            ))}
-          </select>
+            onValueChange={setSubCategoryId}
+            options={[
+              { value: "", label: "— none —" },
+              ...(cat?.subCategories ?? []).map((s) => ({ value: s.id, label: s.name })),
+            ]}
+            placeholder="— none —"
+            searchPlaceholder="Search sub-category..."
+          />
         </div>
       </div>
 
@@ -272,32 +272,30 @@ export function NewRequestForm({
       <div className="grid gap-4 md:grid-cols-2">
         <div className="space-y-1.5">
           <Label htmlFor="priority">Priority</Label>
-          <select
+          <SearchableSelect
             id="priority"
-            className="h-9 w-full rounded-md border bg-background px-2 text-sm"
             value={priority}
-            onChange={(e) => setPriority(e.target.value)}
-          >
-            {Object.entries(PRIORITY_LABELS).map(([k, v]) => (
-              <option key={k} value={k}>{v}</option>
-            ))}
-          </select>
+            onValueChange={setPriority}
+            options={Object.entries(PRIORITY_LABELS).map(([k, v]) => ({ value: k, label: v }))}
+            placeholder="Select priority..."
+            searchPlaceholder="Search priority..."
+          />
         </div>
 
         {isPoc && (
           <div className="space-y-1.5">
             <Label htmlFor="for">Raise on behalf of (POC)</Label>
-            <select
+            <SearchableSelect
               id="for"
-              className="h-9 w-full rounded-md border bg-background px-2 text-sm"
               value={forUsername}
-              onChange={(e) => setForUsername(e.target.value)}
-            >
-              <option value="">— myself —</option>
-              {ssoUsers.map((u) => (
-                <option key={u.username} value={u.username}>{u.name} ({u.username})</option>
-              ))}
-            </select>
+              onValueChange={setForUsername}
+              options={[
+                { value: "", label: "— myself —" },
+                ...ssoUsers.map((u) => ({ value: u.username, label: `${u.name} (${u.username})` })),
+              ]}
+              placeholder="— myself —"
+              searchPlaceholder="Search by name or username..."
+            />
           </div>
         )}
       </div>
@@ -305,17 +303,17 @@ export function NewRequestForm({
       {directAssign && (
         <div className="space-y-1.5">
           <Label htmlFor="against">Raised against user *</Label>
-          <select
+          <SearchableSelect
             id="against"
-            className="h-9 w-full rounded-md border bg-background px-2 text-sm"
             value={againstUsername}
-            onChange={(e) => setAgainstUsername(e.target.value)}
-          >
-            <option value="">— select the person —</option>
-            {ssoUsers.map((u) => (
-              <option key={u.username} value={u.username}>{u.name} ({u.username})</option>
-            ))}
-          </select>
+            onValueChange={setAgainstUsername}
+            options={[
+              { value: "", label: "— select the person —" },
+              ...ssoUsers.map((u) => ({ value: u.username, label: `${u.name} (${u.username})` })),
+            ]}
+            placeholder="— select the person —"
+            searchPlaceholder="Search by name or username..."
+          />
           <p className="text-xs text-muted-foreground">
             This request will be assigned directly to the selected person and handled like a normal request.
           </p>

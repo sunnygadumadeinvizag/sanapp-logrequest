@@ -5,6 +5,7 @@ import { apiPath } from "sanapp-common-ui";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { PaginationBar } from "./PaginationBar";
 import { Loader2, Search, RefreshCw, ChevronDown, ChevronRight, BellRing } from "lucide-react";
 
@@ -235,28 +236,34 @@ export function AdminTasksClient() {
             onChange={(e) => setQ(e.target.value)}
           />
         </div>
-        <select
-          className="h-9 w-full rounded-md border bg-background px-2 text-sm sm:w-auto"
-          value={userId}
-          onChange={(e) => setUserId(e.target.value)}
-        >
-          <option value="">All users</option>
-          {users.map((u) => (
-            <option key={u.id} value={u.id}>
-              {u.name} ({u.username})
-            </option>
-          ))}
-        </select>
-        <select
-          className="h-9 w-full rounded-md border bg-background px-2 text-sm sm:w-auto"
-          value={status}
-          onChange={(e) => setStatus(e.target.value)}
-        >
-          <option value="">All statuses</option>
-          <option value="due">Due now</option>
-          <option value="missed">Missed</option>
-          <option value="completed">Worked this period</option>
-        </select>
+        <div className="w-full sm:w-52">
+          <SearchableSelect
+            value={userId}
+            onValueChange={setUserId}
+            options={[
+              { value: "", label: "All users" },
+              ...users.map((u) => ({ value: u.id, label: `${u.name} (${u.username})` })),
+            ]}
+            placeholder="All users"
+            searchPlaceholder="Search users..."
+            className="h-9 text-sm"
+          />
+        </div>
+        <div className="w-full sm:w-44">
+          <SearchableSelect
+            value={status}
+            onValueChange={setStatus}
+            options={[
+              { value: "", label: "All statuses" },
+              { value: "due", label: "Due now" },
+              { value: "missed", label: "Missed" },
+              { value: "completed", label: "Worked this period" },
+            ]}
+            placeholder="All statuses"
+            searchPlaceholder="Search status..."
+            className="h-9 text-sm"
+          />
+        </div>
         <Button variant="outline" size="sm" onClick={load}>
           <RefreshCw className="mr-1 h-3.5 w-3.5" /> Refresh
         </Button>

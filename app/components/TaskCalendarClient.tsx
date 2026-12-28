@@ -7,6 +7,7 @@ import { apiPath } from "sanapp-common-ui";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import {
   Dialog,
   DialogContent,
@@ -204,18 +205,20 @@ export function TaskCalendarClient({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {participants.length > 1 && (
-            <select
-              className="h-9 rounded-md border bg-background px-2 text-sm"
-              value={userId}
-              onChange={(e) => setUserId(e.target.value)}
-              aria-label="View person"
-            >
-              {participants.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.id === meId ? `You (${p.name})` : p.name}
-                </option>
-              ))}
-            </select>
+            <div className="w-52">
+              <SearchableSelect
+                aria-label="View person"
+                value={userId}
+                onValueChange={setUserId}
+                options={participants.map((p) => ({
+                  value: p.id,
+                  label: p.id === meId ? `You (${p.name})` : p.name,
+                }))}
+                placeholder="Select person..."
+                searchPlaceholder="Search person..."
+                className="h-9 text-sm"
+              />
+            </div>
           )}
           <Button size="sm" variant="outline" onClick={() => setMonth(shiftMonth(month, -1))}>
             <ChevronLeft className="h-4 w-4" />
