@@ -7,6 +7,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { DatePicker } from "./DatePicker";
 import { ChevronLeft, ChevronRight, Loader2, ExternalLink } from "lucide-react";
+import type { EffortBreakdown } from "@/lib/effort-breakdown";
 
 export type StackHoursEntry = {
   id: string;
@@ -25,6 +26,12 @@ export type StackHoursEntry = {
   endMin?: number | null;
   excludeFromWorkHours?: boolean;
   isEvent?: boolean;
+  loggedByUserId?: string | null;
+  loggedByName?: string | null;
+  isViewerAdded?: boolean;
+  isTransferredTask?: boolean;
+  createdByName?: string | null;
+  effortBreakdown?: EffortBreakdown;
   parentTaskId?: string | null;
   parentTaskTitle?: string | null;
 };
@@ -137,6 +144,7 @@ export function EffortStackBarsView({
   addedBy = "ALL",
   taskSource = "ALL",
   excludeNonWork: controlledExcludeNonWork,
+  refreshKey = 0,
   onSelectDay,
 }: {
   userId: string;
@@ -149,6 +157,7 @@ export function EffortStackBarsView({
   addedBy?: "ALL" | "SELF" | "VIEWER";
   taskSource?: "ALL" | "OWN" | "TRANSFERRED";
   excludeNonWork?: boolean;
+  refreshKey?: number;
   onSelectDay?: (day: StackCalendarDay) => void;
 }) {
   const [rangeMode, setRangeMode] = useState<RangeMode>("week");
@@ -204,7 +213,7 @@ export function EffortStackBarsView({
     } finally {
       setLoading(false);
     }
-  }, [userId, range.from, range.to, excludeNonWork, includeTaskIdsKey, dayType, location, timing, entryKind, addedBy, taskSource]);
+  }, [userId, range.from, range.to, excludeNonWork, includeTaskIdsKey, dayType, location, timing, entryKind, addedBy, taskSource, refreshKey]);
 
   useEffect(() => {
     load();

@@ -23,10 +23,11 @@ import {
   breakdownFromSegments,
   defaultEffortBreakdown,
   legacyFlagsFromBreakdown,
+  normalizeEffortBreakdown,
   validateEffortBreakdown,
   type EffortBreakdown,
 } from "@/lib/effort-breakdown";
-import { Eye, ListTodo, Loader2, Paperclip, UserCheck, X } from "lucide-react";
+import { Eye, ListTodo, Loader2, Paperclip, Pencil, UserCheck, X } from "lucide-react";
 
 export type QuickLogEffortTask = {
   id: string;
@@ -36,6 +37,21 @@ export type QuickLogEffortTask = {
   isEvent?: boolean;
   active?: boolean;
   isCreator?: boolean;
+};
+
+export type QuickEditEffortEntry = {
+  id: string;
+  source: "REQUEST" | "TASK";
+  refId: string;
+  title: string;
+  date: string;
+  startMin?: number | null;
+  endMin?: number | null;
+  minutes: number;
+  note: string | null;
+  isEvent?: boolean;
+  excludeFromWorkHours?: boolean;
+  effortBreakdown?: EffortBreakdown;
 };
 
 export type QuickLogEffortUser = {
@@ -84,25 +100,25 @@ function fmtDuration(mins: number): string {
   return `${m}m`;
 }
 
-const TIME_START_OPTIONS = Array.from({ length: 96 }, (_, i) => {
-  const val = i * 15;
+const TIME_START_OPTIONS = Array.from({ length: 288 }, (_, i) => {
+  const val = i * 5;
   return { value: String(val), label: fmtMin(val) };
 });
 
-const TIME_END_OPTIONS = Array.from({ length: 96 }, (_, i) => {
-  const val = (i + 1) * 15;
-  return { value: String(val), label: fmtMin(val) };
+const TIME_END_OPTIONS = Array.from({ length: 288 }, (_, i) => {
+  const val = (i + 1) * 5;
+  return { value: String(val), label: val === 1440 ? "24:00" : fmtMin(val) };
 });
 
 /**
- * Shared "Log Effort" modal — identical experience to the Calendar View dialog.
- * Posts directly to POST /api/tasks/day-calendar so tasks logged from Tasks List
- * or Task Detail also appear on the Calendar View with full time window & 3-level split.
+ * Shared "Log / Edit Effort" modal — identical experience to the Calendar View dialog.
+ * Posts to POST /api/tasks/day-calendar (create) or PATCH /api/tasks/day-calendar (edit).
  */
 export function QuickLogEffortDialog({
   open,
   onOpenChange,
   task,
+  editingEntry = null,
   users,
   onBehalfOf = null,
   onSaved,
@@ -110,6 +126,7 @@ export function QuickLogEffortDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   task: QuickLogEffortTask | null;
+  editingEntry?: QuickEditEffortEntry | null;
   users: QuickLogEffortUser[];
   onBehalfOf?: QuickLogEffortUser | null;
   onSaved?: () => void | Promise<void>;
@@ -133,7 +150,42 @@ export function QuickLogEffortDialog({
   const [formErr, setFormErr] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!open || !task) return;
+    if (!open || (!task && !editingEntry)) return;
+    if (editingEntry) {
+      const slot = nowSlotIST();
+      const sMin = editingEntry.startMin ?? slot.startMin;
+      const eMin = editingEntry.isEvent
+        ? sMin
+        : editingEntry.endMin != null && editingEntry.endMin > sMin
+          ? editingEntry.endMin
+          : Math.min(1440, sMin + Math.max(5, editingEntry.minutes || 60));
+      setFormDate(editingEntry.date || todayIST());
+      setStartMin(sMin);
+      setEndMin(eMin);
+      setEventTimeStr(
+        editingEntry.isEvent && editingEntry.startMin != null ? String(editingEntry.startMin) : ""
+      );
+      setActualHours(String(Math.floor((editingEntry.minutes || 0) / 60)));
+      setActualMins(String((editingEntry.minutes || 0) % 60));
+      setBreakdown(
+        normalizeEffortBreakdown(
+          editingEntry.effortBreakdown,
+          {},
+          editingEntry.minutes || 0,
+          sMin,
+          eMin
+        )
+      );
+      setNote(editingEntry.note ?? "");
+      setFile(null);
+      setRequestedByUserId("");
+      setSelectedViewerIds([]);
+      setViewerPickerValue("");
+      setCloseTaskAfterSave(false);
+      setFormErr(null);
+      return;
+    }
+    if (!task) return;
     const slot = nowSlotIST();
     const span = slot.endMin - slot.startMin;
     const isNonWork = Boolean(task.excludeFromWorkHours);
@@ -157,7 +209,7 @@ export function QuickLogEffortDialog({
     setViewerPickerValue("");
     setCloseTaskAfterSave(false);
     setFormErr(null);
-  }, [open, task]);
+  }, [open, task, editingEntry]);
 
   const userOptions = useMemo(
     () =>
@@ -177,15 +229,19 @@ export function QuickLogEffortDialog({
     [userOptions, selectedViewerIds]
   );
 
-  const isEventTask = Boolean(task?.isEvent);
-  const slotSpan = Math.max(15, endMin - startMin);
+  const isEditing = Boolean(editingEntry);
+  const isEventTask = Boolean(editingEntry ? editingEntry.isEvent : task?.isEvent);
+  const slotSpan = Math.max(5, endMin - startMin);
   const totalActual = isEventTask
     ? 0
     : Math.max(0, (Number(actualHours) || 0) * 60 + (Number(actualMins) || 0));
-  const isNonWorkSelected = Boolean(task?.excludeFromWorkHours);
+  const isNonWorkSelected = Boolean(
+    editingEntry ? editingEntry.excludeFromWorkHours : task?.excludeFromWorkHours
+  );
   const effortExceedsSlot = !isEventTask && totalActual > slotSpan;
   const canCloseSelectedTask = Boolean(
-    task &&
+    !isEditing &&
+      task &&
       !onBehalfOf &&
       task.active !== false &&
       task.isCreator !== false &&
@@ -235,9 +291,9 @@ export function QuickLogEffortDialog({
 
   const handleStartMinChange = (nextStart: number) => {
     setStartMin(nextStart);
-    const nextEnd = endMin <= nextStart ? Math.min(1440, nextStart + 15) : endMin;
+    const nextEnd = endMin <= nextStart ? Math.min(1440, nextStart + 5) : endMin;
     if (nextEnd !== endMin) setEndMin(nextEnd);
-    const span = Math.max(15, nextEnd - nextStart);
+    const span = Math.max(5, nextEnd - nextStart);
     if (totalActual > span) {
       setActualFromMinutes(span);
       syncBreakdownTotal(span, nextStart, nextEnd, true);
@@ -247,9 +303,9 @@ export function QuickLogEffortDialog({
   };
 
   const handleEndMinChange = (nextEnd: number) => {
-    const safeEnd = Math.max(startMin + 15, nextEnd);
+    const safeEnd = Math.max(startMin + 5, nextEnd);
     setEndMin(safeEnd);
-    const span = Math.max(15, safeEnd - startMin);
+    const span = Math.max(5, safeEnd - startMin);
     if (totalActual > span) {
       setActualFromMinutes(span);
       syncBreakdownTotal(span, startMin, safeEnd, true);
@@ -259,7 +315,7 @@ export function QuickLogEffortDialog({
   };
 
   async function handleSave() {
-    if (!task) return;
+    if (!task && !editingEntry) return;
     setFormErr(null);
 
     if (!isEventTask) {
@@ -293,7 +349,23 @@ export function QuickLogEffortDialog({
     setSaving(true);
     try {
       let res: Response;
-      if (file) {
+      if (editingEntry) {
+        res = await fetch(apiPath("/api/tasks/day-calendar"), {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            source: editingEntry.source,
+            id: editingEntry.id,
+            date: formDate,
+            isEvent: isEventTask,
+            startMin: submitStartMin,
+            endMin: submitEndMin,
+            actualMinutes: totalActual,
+            note,
+            effortBreakdown: isEventTask ? undefined : breakdown,
+          }),
+        });
+      } else if (file && task) {
         const fd = new FormData();
         fd.set("source", "TASK");
         fd.set("targetId", task.id);
@@ -314,7 +386,7 @@ export function QuickLogEffortDialog({
         if (canCloseSelectedTask && closeTaskAfterSave) fd.set("closeTask", "true");
         fd.set("file", file);
         res = await fetch(apiPath("/api/tasks/day-calendar"), { method: "POST", body: fd });
-      } else {
+      } else if (task) {
         res = await fetch(apiPath("/api/tasks/day-calendar"), {
           method: "POST",
           headers: { "content-type": "application/json" },
@@ -338,6 +410,8 @@ export function QuickLogEffortDialog({
             closeTask: canCloseSelectedTask && closeTaskAfterSave,
           }),
         });
+      } else {
+        return;
       }
 
       const d = await res.json().catch(() => ({}));
@@ -370,8 +444,18 @@ export function QuickLogEffortDialog({
       <DialogContent className="w-[calc(100vw-2rem)] sm:max-w-3xl max-h-[92vh] overflow-y-auto overflow-x-hidden">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <ListTodo className={`h-5 w-5 ${isEventTask ? "text-violet-600" : "text-emerald-600"}`} />
-            {isEventTask ? "Log Event" : "Log Effort"}
+            {isEditing ? (
+              <Pencil className={`h-5 w-5 ${isEventTask ? "text-violet-600" : "text-emerald-600"}`} />
+            ) : (
+              <ListTodo className={`h-5 w-5 ${isEventTask ? "text-violet-600" : "text-emerald-600"}`} />
+            )}
+            {isEditing
+              ? isEventTask
+                ? "Edit Event"
+                : "Edit Effort"
+              : isEventTask
+                ? "Log Event"
+                : "Log Effort"}
           </DialogTitle>
           <DialogDescription>
             {isEventTask
@@ -380,7 +464,7 @@ export function QuickLogEffortDialog({
           </DialogDescription>
         </DialogHeader>
 
-        {task && (
+        {(task || editingEntry) && (
           <div className="space-y-4">
             {formErr && (
               <div className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700">
@@ -388,7 +472,7 @@ export function QuickLogEffortDialog({
               </div>
             )}
 
-            {onBehalfOf && (
+            {!isEditing && onBehalfOf && (
               <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
                 Logging effort <strong>on behalf of {onBehalfOf.name}</strong> (@{onBehalfOf.username}) — hours will be credited to their effort log.
               </div>
@@ -401,13 +485,19 @@ export function QuickLogEffortDialog({
               }`}
             >
               <div className="flex flex-wrap items-center gap-2">
-                {isEventTask && (
+                {isEventTask ? (
                   <Badge variant="secondary" className="border-violet-200 bg-violet-50 text-violet-800">
                     Event
                   </Badge>
+                ) : editingEntry?.source === "REQUEST" ? (
+                  <Badge variant="outline">Request</Badge>
+                ) : null}
+                {task?.recurrence && (
+                  <Badge variant="outline">{REC_LABELS[task.recurrence] ?? task.recurrence}</Badge>
                 )}
-                <Badge variant="outline">{REC_LABELS[task.recurrence] ?? task.recurrence}</Badge>
-                <span className="font-medium break-words">{task.title}</span>
+                <span className="font-medium break-words">
+                  {editingEntry ? editingEntry.title : task?.title}
+                </span>
               </div>
             </div>
 
@@ -429,6 +519,7 @@ export function QuickLogEffortDialog({
                     placeholder="All day (no specific time)"
                     searchPlaceholder="Search time..."
                     className="h-9"
+                    maxResults={300}
                   />
                 </div>
               </div>
@@ -452,6 +543,7 @@ export function QuickLogEffortDialog({
                     searchPlaceholder="Search time..."
                     className="h-9"
                     contentClassName="min-w-[140px]"
+                    maxResults={300}
                   />
                   <SearchableSelect
                     options={TIME_END_OPTIONS.filter((o) => Number(o.value) > startMin)}
@@ -461,6 +553,7 @@ export function QuickLogEffortDialog({
                     searchPlaceholder="Search time..."
                     className="h-9"
                     contentClassName="min-w-[140px]"
+                    maxResults={300}
                   />
                 </div>
               </div>
@@ -511,11 +604,12 @@ export function QuickLogEffortDialog({
                 <div className="flex flex-wrap gap-1">
                   {[
                     ...(isNonWorkSelected ? [{ label: "0m", mins: 0 }] : []),
+                    { label: "5m", mins: 5 },
                     { label: "15m", mins: 15 },
                     { label: "30m", mins: 30 },
                     { label: "1h", mins: 60 },
                     { label: "2h", mins: 120 },
-                    { label: "Match Window", mins: Math.max(15, slotSpan) },
+                    { label: "Match Window", mins: Math.max(5, slotSpan) },
                   ].map((p) => {
                     const disabled = p.mins > slotSpan;
                     return (
@@ -549,7 +643,7 @@ export function QuickLogEffortDialog({
             )}
 
             {/* Requested By & Viewers */}
-            {users.length > 0 && (
+            {!isEditing && users.length > 0 && (
               <div className="grid min-w-0 gap-3 sm:grid-cols-2">
                 <div className="min-w-0 space-y-1">
                   <Label className="flex items-center gap-1 text-xs font-medium">
@@ -586,7 +680,7 @@ export function QuickLogEffortDialog({
                 </div>
               </div>
             )}
-            {selectedViewerIds.length > 0 && (
+            {!isEditing && selectedViewerIds.length > 0 && (
               <div className="-mt-2 flex flex-wrap items-center gap-1.5">
                 {selectedViewerIds.map((uid) => {
                   const u = userById.get(uid);
@@ -654,6 +748,7 @@ export function QuickLogEffortDialog({
             )}
 
             {/* Optional PDF Attachment */}
+            {!isEditing && (
             <div className="space-y-1.5 rounded-lg border border-dashed p-3">
               <Label htmlFor="quick-effort-pdf" className="flex items-center gap-1.5 text-xs font-medium">
                 <Paperclip className="h-3.5 w-3.5 text-muted-foreground" /> Attachment (optional PDF — max 1 MB)
@@ -680,6 +775,7 @@ export function QuickLogEffortDialog({
                 </p>
               )}
             </div>
+            )}
           </div>
         )}
 
@@ -689,7 +785,13 @@ export function QuickLogEffortDialog({
           </Button>
           <Button type="button" onClick={handleSave} disabled={saving || effortExceedsSlot}>
             {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-            {isEventTask ? "Save Event" : "Save Effort"}
+            {isEditing
+              ? isEventTask
+                ? "Update Event"
+                : "Update Effort"
+              : isEventTask
+                ? "Save Event"
+                : "Save Effort"}
           </Button>
         </DialogFooter>
       </DialogContent>

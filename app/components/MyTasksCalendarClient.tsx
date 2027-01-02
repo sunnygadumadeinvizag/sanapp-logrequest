@@ -181,13 +181,13 @@ function fmtDuration(mins: number): string {
   return `${m}m`;
 }
 
-const TIME_START_OPTIONS = Array.from({ length: 96 }, (_, i) => {
-  const val = i * 15;
+const TIME_START_OPTIONS = Array.from({ length: 288 }, (_, i) => {
+  const val = i * 5;
   return { value: String(val), label: fmtMin(val) };
 });
 
-const TIME_END_OPTIONS = Array.from({ length: 96 }, (_, i) => {
-  const val = (i + 1) * 15;
+const TIME_END_OPTIONS = Array.from({ length: 288 }, (_, i) => {
+  const val = (i + 1) * 5;
   return { value: String(val), label: val === 1440 ? "24:00" : fmtMin(val) };
 });
 
@@ -616,7 +616,7 @@ export function MyTasksCalendarClient() {
 
   const handleStartMinChange = (nextStart: number) => {
     setStartMin(nextStart);
-    const nextEnd = endMin <= nextStart ? Math.min(1440, nextStart + 15) : endMin;
+    const nextEnd = endMin <= nextStart ? Math.min(1440, nextStart + 5) : endMin;
     if (nextEnd !== endMin) setEndMin(nextEnd);
     const nextSpan = nextEnd - nextStart;
     const nextActual = totalActual > nextSpan && nextSpan > 0 ? nextSpan : totalActual;
@@ -1670,6 +1670,7 @@ export function MyTasksCalendarClient() {
                     searchPlaceholder="Search time..."
                     className="h-9"
                     contentClassName="min-w-[140px]"
+                    maxResults={300}
                   />
                   <SearchableSelect
                     options={TIME_END_OPTIONS.filter((o) => Number(o.value) > startMin)}
@@ -1679,6 +1680,7 @@ export function MyTasksCalendarClient() {
                     searchPlaceholder="Search time..."
                     className="h-9"
                     contentClassName="min-w-[140px]"
+                    maxResults={300}
                   />
                 </div>
               </div>
@@ -1729,11 +1731,12 @@ export function MyTasksCalendarClient() {
                 <div className="flex flex-wrap gap-1">
                   {[
                     ...(isNonWorkSelected ? [{ label: "0m", mins: 0 }] : []),
+                    { label: "5m", mins: 5 },
                     { label: "15m", mins: 15 },
                     { label: "30m", mins: 30 },
                     { label: "1h", mins: 60 },
                     { label: "2h", mins: 120 },
-                    { label: "Match Window", mins: Math.max(15, slotSpan) },
+                    { label: "Match Window", mins: Math.max(5, slotSpan) },
                   ].map((p) => {
                     const disabled = p.mins > slotSpan;
                     return (

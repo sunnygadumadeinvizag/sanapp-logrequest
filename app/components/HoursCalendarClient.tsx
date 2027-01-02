@@ -25,9 +25,11 @@ import {
   ListTodo,
   CalendarDays,
   BarChart3,
+  Pencil,
   X,
 } from "lucide-react";
 import { EffortStackBarsView } from "./EffortStackBarsView";
+import { QuickLogEffortDialog, type QuickEditEffortEntry } from "./QuickLogEffortDialog";
 
 type HoursEntry = {
   id: string;
@@ -46,6 +48,7 @@ type HoursEntry = {
   endMin?: number | null;
   parentTaskTitle?: string | null;
   isEvent?: boolean;
+  excludeFromWorkHours?: boolean;
   loggedByUserId?: string | null;
   loggedByName?: string | null;
   isViewerAdded?: boolean;
@@ -142,6 +145,8 @@ export function HoursCalendarClient({
   const [data, setData] = useState<CalResp | null>(null);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<CalendarDay | null>(null);
+  const [editingEntry, setEditingEntry] = useState<QuickEditEffortEntry | null>(null);
+  const [stackRefreshKey, setStackRefreshKey] = useState(0);
   const [err, setErr] = useState<string | null>(null);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -154,7 +159,7 @@ export function HoursCalendarClient({
   const [taskSource, setTaskSource] = useState<"ALL" | "OWN" | "TRANSFERRED">("ALL");
   const [excludeNonWork, setExcludeNonWork] = useState(true);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (): Promise<CalResp | null> => {
     setLoading(true);
     setErr(null);
     try {
@@ -172,11 +177,14 @@ export function HoursCalendarClient({
         const d = await res.json().catch(() => ({}));
         setErr(d?.error ?? "Could not load calendar");
         setData(null);
-        return;
+        return null;
       }
-      setData(await res.json());
+      const next: CalResp = await res.json();
+      setData(next);
+      return next;
     } catch {
       setErr("network");
+      return null;
     } finally {
       setLoading(false);
     }
@@ -450,6 +458,7 @@ export function HoursCalendarClient({
           addedBy={addedBy}
           taskSource={taskSource}
           excludeNonWork={excludeNonWork}
+          refreshKey={stackRefreshKey}
           onSelectDay={(d) => setSelected(d)}
         />
       ) : (
@@ -587,7 +596,7 @@ export function HoursCalendarClient({
       )}
 
       <Dialog open={selected !== null} onOpenChange={(o) => !o && setSelected(null)}>
-        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
+        <DialogContent className="w-[calc(100vw-2rem)] max-h-[90vh] overflow-y-auto sm:max-w-3xl">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <CalendarDays className="h-4 w-4" />
@@ -706,7 +715,7 @@ export function HoursCalendarClient({
                           )}
                         </div>
                       </div>
-                      <div className="mt-1.5">
+                      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t pt-2">
                         <a
                           href={apiPath(
                             e.source === "REQUEST" ? `/requests/${e.refId}` : `/tasks/${e.refId}`
@@ -715,6 +724,45 @@ export function HoursCalendarClient({
                         >
                           Open {e.source === "REQUEST" ? "request" : "task"} →
                         </a>
+                        {userId === meId && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="h-7 px-2.5 text-xs"
+                            onClick={() => {
+                              const isoToIstMin = (iso?: string | null): number | null => {
+                                if (!iso) return null;
+                                const d = new Date(iso);
+                                if (Number.isNaN(d.getTime())) return null;
+                                const ist = new Date(d.getTime() + 5.5 * 3600 * 1000);
+                                return ist.getUTCHours() * 60 + ist.getUTCMinutes();
+                              };
+                              const displayTitle =
+                                e.source === "REQUEST" && e.number
+                                  ? `REQ-${String(e.number).padStart(4, "0")} — ${e.title}`
+                                  : e.parentTaskTitle
+                                    ? `${e.parentTaskTitle} › ${e.title}`
+                                    : e.title;
+                              setEditingEntry({
+                                id: e.id,
+                                source: e.source,
+                                refId: e.refId,
+                                title: displayTitle,
+                                date: e.date || selected.date,
+                                startMin: e.startMin ?? isoToIstMin(e.startedAt),
+                                endMin: e.endMin ?? isoToIstMin(e.endedAt),
+                                minutes: e.minutes,
+                                note: e.note,
+                                isEvent: e.isEvent,
+                                excludeFromWorkHours: e.excludeFromWorkHours,
+                                effortBreakdown: e.effortBreakdown,
+                              });
+                            }}
+                          >
+                            <Pencil className="mr-1 h-3 w-3" /> Edit
+                          </Button>
+                        )}
                       </div>
                     </div>
                   );
@@ -724,6 +772,25 @@ export function HoursCalendarClient({
           )}
         </DialogContent>
       </Dialog>
+
+      <QuickLogEffortDialog
+        open={editingEntry !== null}
+        onOpenChange={(o) => !o && setEditingEntry(null)}
+        task={null}
+        editingEntry={editingEntry}
+        users={[]}
+        onSaved={async () => {
+          const prevDate = selected?.date;
+          const fresh = await load();
+          setStackRefreshKey((k) => k + 1);
+          if (fresh && prevDate) {
+            const updatedDay = fresh.days.find((d) => d.date === prevDate) ?? null;
+            setSelected(updatedDay);
+          } else {
+            setSelected(null);
+          }
+        }}
+      />
     </div>
   );
 }

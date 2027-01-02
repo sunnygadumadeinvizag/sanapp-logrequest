@@ -378,7 +378,7 @@ export async function POST(request: NextRequest) {
   }
   const { dayStartUtc } = bounds;
 
-  const rawStartMin = clampInt(body.startMin, 0, 1425);
+  const rawStartMin = clampInt(body.startMin, 0, 1435);
   const rawEndMin = clampInt(body.endMin, 1, 1440);
   const isEventBody = asBool(body.isEvent, false);
   if (!isEventBody && rawStartMin !== null && rawEndMin !== null && rawEndMin <= rawStartMin) {
@@ -770,11 +770,14 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ error: "invalid_input" }, { status: 400 });
   }
 
-  const startMin = clampInt(body.startMin, 0, 1425);
-  const endMin = clampInt(body.endMin, 1, 1440);
-  if (startMin !== null && endMin !== null && endMin <= startMin) {
+  const isEventBody = asBool(body.isEvent, false);
+  const rawStartMin = clampInt(body.startMin, 0, 1435);
+  const rawEndMin = clampInt(body.endMin, isEventBody ? 0 : 1, 1440);
+  if (!isEventBody && rawStartMin !== null && rawEndMin !== null && rawEndMin <= rawStartMin) {
     return NextResponse.json({ error: "end_after_start" }, { status: 400 });
   }
+  const startMin = rawStartMin;
+  const endMin = isEventBody ? rawStartMin : rawEndMin;
 
   const note = typeof body.note === "string" ? body.note.trim() || null : null;
   let parsedRawBreakdown: unknown = body.effortBreakdown;
@@ -916,6 +919,7 @@ export async function PATCH(request: NextRequest) {
           recurrence: true,
           active: true,
           excludeFromWorkHours: true,
+          isEvent: true,
         },
       },
     },
@@ -923,18 +927,27 @@ export async function PATCH(request: NextRequest) {
   if (!existing) return NextResponse.json({ error: "not_found" }, { status: 404 });
   if (existing.userId !== me.id) return NextResponse.json({ error: "forbidden" }, { status: 403 });
 
-  const actualMinutes = clampInt(body.actualMinutes ?? existing.minutes, 0, 1440);
-  if (actualMinutes === null || (!existing.task.excludeFromWorkHours && actualMinutes < 1)) {
+  const isEventTask = Boolean(existing.task.isEvent);
+  const actualMinutes = isEventTask ? 0 : clampInt(body.actualMinutes ?? existing.minutes, 0, 1440);
+  if (actualMinutes === null || (!isEventTask && !existing.task.excludeFromWorkHours && actualMinutes < 1)) {
     return NextResponse.json({ error: "actual_minutes_required" }, { status: 400 });
   }
-  if (startMin !== null && endMin !== null && actualMinutes > endMin - startMin) {
+  const taskStartMin = startMin;
+  const taskEndMin = isEventTask ? startMin : endMin;
+  if (!isEventTask && taskStartMin !== null && taskEndMin !== null && actualMinutes > taskEndMin - taskStartMin) {
     return NextResponse.json(
       { error: "effort_exceeds_slot_duration" },
       { status: 400 }
     );
   }
 
-  const resolved = resolvePatchBreakdown(actualMinutes, existing);
+  const resolved = isEventTask
+    ? {
+        breakdown: normalizeEffortBreakdown(existing.effortBreakdown, existing, 0, taskStartMin, taskEndMin),
+        flags: legacyFlagsFromBreakdown(normalizeEffortBreakdown(existing.effortBreakdown, existing, 0, taskStartMin, taskEndMin)),
+        error: null,
+      }
+    : resolvePatchBreakdown(actualMinutes, existing);
   if (resolved.error) {
     return NextResponse.json({ error: "invalid_breakdown", detail: resolved.error }, { status: 400 });
   }
@@ -949,8 +962,8 @@ export async function PATCH(request: NextRequest) {
     data: {
       status: "COMPLETED",
       minutes: actualMinutes,
-      startMin,
-      endMin,
+      startMin: taskStartMin,
+      endMin: taskEndMin,
       note,
       logDate: nextLogDate,
       loggedAt: existing.loggedAt ?? new Date(),
