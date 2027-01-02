@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { getSupervisedUserIds } from "@/lib/supervision";
 
 /** IST wall-clock helpers — timestamps are stored as UTC DateTime. */
 const IST_OFFSET_MS = (5 * 60 + 30) * 60 * 1000;
@@ -263,10 +264,70 @@ export async function canLogOnTask(
   return count > 0;
 }
 
-/** True when the user may view a task's logs/calendar/audit (incl. POC oversight, viewers & requesters). */
+/**
+ * Resolve who the effort log should be attributed to when `me` logs on `task`.
+ * - Direct participants (owner, assignees) and ADMINs can log for themselves.
+ * - Task Viewers (`TaskViewer`) or Work Viewers (`WorkSupervision`) can log
+ *   on behalf of the task owner (or any participant they view).
+ */
+export async function resolveLogActorForTask(
+  task: { id: string; userId: string; assignees?: { userId: string }[] },
+  me: { id: string; role: string; primaryRole?: string | null },
+  requestedOnBehalfOfUserId?: string | null
+): Promise<{ allowed: boolean; effectiveUserId: string; isOnBehalf: boolean }> {
+  const assigneeIds = task.assignees
+    ? task.assignees.map((a) => a.userId)
+    : (
+        await prisma.taskAssignee.findMany({
+          where: { taskId: task.id },
+          select: { userId: true },
+        })
+      ).map((a) => a.userId);
+  const participantIds = new Set([task.userId, ...assigneeIds]);
+
+  const isViewerForTarget = async (targetUserId: string): Promise<boolean> => {
+    if (me.role === "ADMIN") return true;
+    const taskViewerCount = await prisma.taskViewer.count({
+      where: { taskId: task.id, userId: me.id },
+    });
+    if (taskViewerCount > 0) return true;
+    const supervised = await getSupervisedUserIds({
+      id: me.id,
+      primaryRole: me.primaryRole ?? null,
+    });
+    return supervised.includes(targetUserId);
+  };
+
+  const target =
+    typeof requestedOnBehalfOfUserId === "string" && requestedOnBehalfOfUserId.trim()
+      ? requestedOnBehalfOfUserId.trim()
+      : null;
+
+  if (target && target !== me.id) {
+    if (!participantIds.has(target)) {
+      return { allowed: false, effectiveUserId: me.id, isOnBehalf: false };
+    }
+    const ok = await isViewerForTarget(target);
+    return ok
+      ? { allowed: true, effectiveUserId: target, isOnBehalf: true }
+      : { allowed: false, effectiveUserId: me.id, isOnBehalf: false };
+  }
+
+  if (await canLogOnTask(task, me)) {
+    return { allowed: true, effectiveUserId: me.id, isOnBehalf: false };
+  }
+
+  if (await isViewerForTarget(task.userId)) {
+    return { allowed: true, effectiveUserId: task.userId, isOnBehalf: true };
+  }
+
+  return { allowed: false, effectiveUserId: me.id, isOnBehalf: false };
+}
+
+/** True when the user may view a task's logs/calendar/audit (incl. POC oversight, viewers, requesters & work supervision). */
 export async function canViewTask(
-  task: { id: string; userId: string },
-  me: { id: string; role: string }
+  task: { id: string; userId: string; assignees?: { userId: string }[] },
+  me: { id: string; role: string; primaryRole?: string | null }
 ): Promise<boolean> {
   if (me.role === "ADMIN" || me.role === "POC") return true;
   if (await canLogOnTask(task, me)) return true;
@@ -274,7 +335,22 @@ export async function canViewTask(
     prisma.taskViewer.count({ where: { taskId: task.id, userId: me.id } }),
     prisma.taskRequester.count({ where: { taskId: task.id, userId: me.id } }),
   ]);
-  return viewerCount > 0 || requesterCount > 0;
+  if (viewerCount > 0 || requesterCount > 0) return true;
+  const supervised = await getSupervisedUserIds({
+    id: me.id,
+    primaryRole: me.primaryRole ?? null,
+  });
+  if (supervised.length === 0) return false;
+  if (supervised.includes(task.userId)) return true;
+  const assigneeIds = task.assignees
+    ? task.assignees.map((a) => a.userId)
+    : (
+        await prisma.taskAssignee.findMany({
+          where: { taskId: task.id },
+          select: { userId: true },
+        })
+      ).map((a) => a.userId);
+  return assigneeIds.some((uid) => supervised.includes(uid));
 }
 
 export const MAX_PDF_BYTES = 1024 * 1024; // 1 MB

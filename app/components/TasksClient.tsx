@@ -76,6 +76,7 @@ type Task = {
   participants: Participant[];
   isCreator: boolean;
   canLog?: boolean;
+  logOnBehalfOf?: Participant | null;
   currentPeriod: string;
   currentLog: TaskLog | null;
   logs: TaskLog[];
@@ -488,6 +489,14 @@ export function TasksClient({
               )}
               <p className={isNested ? "text-sm font-semibold" : "font-semibold"}>{t.title}</p>
               <Badge variant="outline">{REC_LABELS[t.recurrence] ?? t.recurrence}</Badge>
+              {t.logOnBehalfOf && (
+                <Badge
+                  variant="secondary"
+                  className="border-amber-200 bg-amber-50 text-amber-800 text-[10px] dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200"
+                >
+                  Viewing · {t.logOnBehalfOf.name}
+                </Badge>
+              )}
               {childSubs.length > 0 && (
                 <Badge variant="secondary" className="text-[10px]">
                   {childSubs.length} sub-task{childSubs.length === 1 ? "" : "s"}
@@ -685,7 +694,16 @@ export function TasksClient({
             )}
             {t.active && t.canLog !== false && isOpenTask && (
               <>
-                <Button size="sm" onClick={() => setEffortModalTask(t)} disabled={busyId === t.id}>
+                <Button
+                  size="sm"
+                  onClick={() => setEffortModalTask(t)}
+                  disabled={busyId === t.id}
+                  title={
+                    t.logOnBehalfOf
+                      ? `Log effort on behalf of ${t.logOnBehalfOf.name}`
+                      : undefined
+                  }
+                >
                   <Clock className="mr-1 h-3 w-3" /> Log Effort
                 </Button>
                 <Button
@@ -712,7 +730,16 @@ export function TasksClient({
             )}
             {t.active && t.canLog !== false && !isOpenTask && (
               <>
-                <Button size="sm" onClick={() => setEffortModalTask(t)} disabled={busyId === t.id}>
+                <Button
+                  size="sm"
+                  onClick={() => setEffortModalTask(t)}
+                  disabled={busyId === t.id}
+                  title={
+                    t.logOnBehalfOf
+                      ? `Log effort on behalf of ${t.logOnBehalfOf.name}`
+                      : undefined
+                  }
+                >
                   <Clock className="mr-1 h-3 w-3" /> Log Effort
                 </Button>
                 <Button
@@ -1354,6 +1381,7 @@ export function TasksClient({
         onOpenChange={(o) => !o && setEffortModalTask(null)}
         task={effortModalTask}
         users={users}
+        onBehalfOf={effortModalTask?.logOnBehalfOf ?? null}
         onSaved={async () => {
           flash(true, "Effort logged");
           router.refresh();

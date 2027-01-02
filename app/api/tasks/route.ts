@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { sessionUser } from "@/lib/requests";
+import { getSupervisedUserIds } from "@/lib/supervision";
 import {
   periodKeyFor,
   syncTaskLogs,
@@ -51,7 +52,7 @@ function serializeLog(l: LogRow) {
   };
 }
 
-function serialize(t: any, meId: string) {
+function serialize(t: any, meId: string, supervisedSet: Set<string>) {
   const schedule: TaskSchedule = {
     recurrence: t.recurrence,
     weekday: t.weekday,
@@ -110,9 +111,24 @@ function serialize(t: any, meId: string) {
       .filter(Boolean),
     participants,
     isCreator: t.userId === meId,
-    canLog:
+    isDirectParticipant:
       t.userId === meId ||
       (t.assignees ?? []).some((a: any) => a.userId === meId || a.user?.id === meId),
+    canLog:
+      t.userId === meId ||
+      (t.assignees ?? []).some((a: any) => a.userId === meId || a.user?.id === meId) ||
+      (t.viewers ?? []).some((v: any) => v.userId === meId || v.user?.id === meId) ||
+      supervisedSet.has(t.userId),
+    logOnBehalfOf:
+      !(
+        t.userId === meId ||
+        (t.assignees ?? []).some((a: any) => a.userId === meId || a.user?.id === meId)
+      ) &&
+      ((t.viewers ?? []).some((v: any) => v.userId === meId || v.user?.id === meId) ||
+        supervisedSet.has(t.userId)) &&
+      t.user
+        ? { id: t.user.id, username: t.user.username, name: t.user.name }
+        : null,
     currentLog: mine ? serializeLog(mine) : null,
     currentPeriod: cur,
     logs: logs.map(serializeLog),
@@ -126,6 +142,9 @@ export async function GET() {
   if (!me) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
   await syncTaskLogs(me.id);
+  const supervisedIds = await getSupervisedUserIds(me);
+  const supervisedSet = new Set(supervisedIds);
+
   const tasks = await prisma.recurringTask.findMany({
     where: {
       OR: [
@@ -133,6 +152,7 @@ export async function GET() {
         { assignees: { some: { userId: me.id } } },
         { viewers: { some: { userId: me.id } } },
         { requesters: { some: { userId: me.id } } },
+        ...(supervisedIds.length > 0 ? [{ userId: { in: supervisedIds } }] : []),
       ],
     },
     orderBy: { createdAt: "desc" },
@@ -151,10 +171,11 @@ export async function GET() {
     },
   });
 
-  const serialized = tasks.map((t) => serialize(t, me.id));
+  const serialized = tasks.map((t) => serialize(t, me.id, supervisedSet));
   const dueCount = serialized.filter(
     (t) =>
       t.active &&
+      t.isDirectParticipant &&
       isDueEligibleTask(t) &&
       t.currentLog &&
       (t.currentLog.status === "PENDING" || t.currentLog.status === "MISSED")
@@ -394,5 +415,5 @@ export async function POST(request: NextRequest) {
         : `Created main task "${task.title}"`,
   });
 
-  return NextResponse.json({ task: serialize(task, me.id) }, { status: 201 });
+  return NextResponse.json({ task: serialize(task, me.id, new Set()) }, { status: 201 });
 }

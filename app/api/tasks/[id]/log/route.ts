@@ -8,6 +8,7 @@ import {
   istDateFromString,
   istDateKey,
   logTaskEvent,
+  resolveLogActorForTask,
   MAX_PDF_BYTES,
   ALLOWED_TASK_PDF,
   type TaskSchedule,
@@ -39,12 +40,12 @@ export async function POST(request: NextRequest, ctx: RouteCtx) {
 
   const task = await prisma.recurringTask.findUnique({
     where: { id },
-    include: { assignees: { select: { userId: true } } },
+    include: {
+      user: { select: { id: true, name: true } },
+      assignees: { select: { userId: true } },
+    },
   });
   if (!task) return NextResponse.json({ error: "not_found" }, { status: 404 });
-  if (!(await canLogOnTask(task, me))) {
-    return NextResponse.json({ error: "forbidden" }, { status: 403 });
-  }
 
   let body: Record<string, unknown> = {};
   let file: File | null = null;
@@ -68,6 +69,27 @@ export async function POST(request: NextRequest, ctx: RouteCtx) {
     }
     if (body.file instanceof File) file = body.file as File;
   }
+
+  const onBehalfOfUserId =
+    typeof body.onBehalfOfUserId === "string" && body.onBehalfOfUserId.trim()
+      ? body.onBehalfOfUserId.trim()
+      : null;
+  const actor = await resolveLogActorForTask(task, me, onBehalfOfUserId);
+  if (!actor.allowed) {
+    return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  }
+  const logUserId = actor.effectiveUserId;
+  const onBehalfName = actor.isOnBehalf
+    ? logUserId === task.userId
+      ? task.user.name
+      : (
+          await prisma.appUser.findUnique({
+            where: { id: logUserId },
+            select: { name: true },
+          })
+        )?.name ?? "user"
+    : null;
+  const onBehalfSuffix = onBehalfName ? ` (on behalf of ${onBehalfName})` : "";
 
   const commentOnly =
     body.action === "COMMENT" ||
@@ -135,7 +157,7 @@ export async function POST(request: NextRequest, ctx: RouteCtx) {
   }
 
   const existing = await prisma.recurringTaskLog.findUnique({
-    where: { taskId_periodKey_userId: { taskId: task.id, periodKey: key, userId: me.id } },
+    where: { taskId_periodKey_userId: { taskId: task.id, periodKey: key, userId: logUserId } },
     include: { attachments: { select: { id: true } } },
   });
 
@@ -171,7 +193,7 @@ export async function POST(request: NextRequest, ctx: RouteCtx) {
       : await prisma.recurringTaskLog.create({
           data: {
             taskId: task.id,
-            userId: me.id,
+            userId: logUserId,
             periodKey: key,
             status: "PENDING",
             minutes: 0,
@@ -189,7 +211,7 @@ export async function POST(request: NextRequest, ctx: RouteCtx) {
       userId: me.id,
       periodKey: key,
       type: "COMMENT",
-      message: `Comment for ${dayLabel} (no hours logged): ${note}`,
+      message: `Comment for ${dayLabel}${onBehalfSuffix} (no hours logged): ${note}`,
       minutes: null,
       status: null,
     });
@@ -205,7 +227,7 @@ export async function POST(request: NextRequest, ctx: RouteCtx) {
 
   const log = await prisma.recurringTaskLog.upsert({
     where: {
-      taskId_periodKey_userId: { taskId: task.id, periodKey: key, userId: me.id },
+      taskId_periodKey_userId: { taskId: task.id, periodKey: key, userId: logUserId },
     },
     update: {
       status,
@@ -222,7 +244,7 @@ export async function POST(request: NextRequest, ctx: RouteCtx) {
     },
     create: {
       taskId: task.id,
-      userId: me.id,
+      userId: logUserId,
       periodKey: key,
       status,
       minutes: status === "COMPLETED" ? minutes : 0,
@@ -287,8 +309,8 @@ export async function POST(request: NextRequest, ctx: RouteCtx) {
       type: "CREATED",
       message:
         status === "COMPLETED"
-          ? `Closed ${dayLabel}: logged ${minutes} min${note ? ` — ${note}` : ""}`
-          : `Logged ${status} for ${dayLabel}${note ? ` — ${note}` : ""}`,
+          ? `Closed ${dayLabel}${onBehalfSuffix}: logged ${minutes} min${note ? ` — ${note}` : ""}`
+          : `Logged ${status} for ${dayLabel}${onBehalfSuffix}${note ? ` — ${note}` : ""}`,
       minutes: status === "COMPLETED" ? minutes : null,
       status,
     });
@@ -309,7 +331,7 @@ export async function POST(request: NextRequest, ctx: RouteCtx) {
       userId: me.id,
       periodKey: key,
       type: wasComplete || existing.status === "COMPLETED" ? "UPDATED" : "UPDATED",
-      message: `Updated ${dayLabel}${changes.length ? `: ${changes.join(", ")}` : ""}${
+      message: `Updated ${dayLabel}${onBehalfSuffix}${changes.length ? `: ${changes.join(", ")}` : ""}${
         note ? ` — ${note}` : ""
       }`,
       minutes: status === "COMPLETED" ? minutes : null,

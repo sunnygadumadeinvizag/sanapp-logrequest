@@ -107,6 +107,7 @@ type Task = {
   participants: Participant[];
   isCreator: boolean;
   canLog?: boolean;
+  logOnBehalfOf?: Participant | null;
   currentPeriod: string;
   currentLog: TaskLog | null;
   logs: TaskLog[];
@@ -208,6 +209,10 @@ export function TaskDetailClient({
       /* best-effort */
     }
   }, [initialTask.id]);
+
+  useEffect(() => {
+    setTask(initialTask);
+  }, [initialTask]);
 
   useEffect(() => {
     loadMeta();
@@ -480,7 +485,8 @@ export function TaskDetailClient({
           {task.active && task.canLog !== false && isOpenTask && (
             <>
               <Button size="sm" onClick={() => setEffortModalOpen(true)}>
-                <Clock className="mr-1 h-3 w-3" /> Log Effort
+                <Clock className="mr-1 h-3 w-3" />{" "}
+                {task.logOnBehalfOf ? `Log Effort (for ${task.logOnBehalfOf.name})` : "Log Effort"}
               </Button>
               <Button
                 size="sm"
@@ -506,7 +512,8 @@ export function TaskDetailClient({
           {task.active && task.canLog !== false && !isOpenTask && (
             <>
               <Button size="sm" onClick={() => setEffortModalOpen(true)}>
-                <Clock className="mr-1 h-3 w-3" /> Log Effort
+                <Clock className="mr-1 h-3 w-3" />{" "}
+                {task.logOnBehalfOf ? `Log Effort (for ${task.logOnBehalfOf.name})` : "Log Effort"}
               </Button>
               <Button
                 size="sm"
@@ -1023,6 +1030,7 @@ export function TaskDetailClient({
         onOpenChange={setEffortModalOpen}
         task={task}
         users={users}
+        onBehalfOf={task.logOnBehalfOf ?? null}
         onSaved={async () => {
           flash(true, "Effort logged");
           router.refresh();

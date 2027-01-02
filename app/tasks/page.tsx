@@ -6,6 +6,7 @@ import { TasksClient } from "@app/components/TasksClient";
 import { MyTasksCalendarClient } from "@app/components/MyTasksCalendarClient";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { syncTaskLogs, periodKeyFor, scheduleDescription, isDueEligibleTask, type TaskSchedule } from "@/lib/tasks";
+import { getSupervisedUserIds } from "@/lib/supervision";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +21,9 @@ export default async function TasksPage() {
   }
 
   await syncTaskLogs(me.id);
+  const supervisedIds = await getSupervisedUserIds(me);
+  const supervisedSet = new Set(supervisedIds);
+
   const tasks = await prisma.recurringTask.findMany({
     where: {
       OR: [
@@ -27,6 +31,7 @@ export default async function TasksPage() {
         { assignees: { some: { userId: me.id } } },
         { viewers: { some: { userId: me.id } } },
         { requesters: { some: { userId: me.id } } },
+        ...(supervisedIds.length > 0 ? [{ userId: { in: supervisedIds } }] : []),
       ],
     },
     orderBy: { createdAt: "desc" },
@@ -87,7 +92,19 @@ export default async function TasksPage() {
         name: string;
       }[],
       isCreator: t.userId === me.id,
-      canLog: t.userId === me.id || t.assignees.some((a) => a.userId === me.id),
+      isDirectParticipant:
+        t.userId === me.id || t.assignees.some((a) => a.userId === me.id),
+      canLog:
+        t.userId === me.id ||
+        t.assignees.some((a) => a.userId === me.id) ||
+        t.viewers.some((v) => v.userId === me.id) ||
+        supervisedSet.has(t.userId),
+      logOnBehalfOf:
+        !(t.userId === me.id || t.assignees.some((a) => a.userId === me.id)) &&
+        (t.viewers.some((v) => v.userId === me.id) || supervisedSet.has(t.userId)) &&
+        t.user
+          ? { id: t.user.id, username: t.user.username, name: t.user.name }
+          : null,
       currentPeriod: cur,
       currentLog: mine
         ? {
@@ -119,12 +136,16 @@ export default async function TasksPage() {
   const dueCount = withCurrent.filter(
     (t) =>
       t.active &&
+      t.isDirectParticipant &&
       isDueEligibleTask(t) &&
       t.currentLog &&
       (t.currentLog.status === "PENDING" || t.currentLog.status === "MISSED")
   ).length;
   const missedCount = withCurrent.filter(
-    (t) => t.active && t.logs.some((l) => l.userId === me.id && l.status === "MISSED")
+    (t) =>
+      t.active &&
+      t.isDirectParticipant &&
+      t.logs.some((l) => l.userId === me.id && l.status === "MISSED")
   ).length;
 
   const users = await prisma.appUser.findMany({

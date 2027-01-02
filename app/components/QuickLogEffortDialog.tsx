@@ -103,12 +103,14 @@ export function QuickLogEffortDialog({
   onOpenChange,
   task,
   users,
+  onBehalfOf = null,
   onSaved,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   task: QuickLogEffortTask | null;
   users: QuickLogEffortUser[];
+  onBehalfOf?: QuickLogEffortUser | null;
   onSaved?: () => void | Promise<void>;
 }) {
   const [formDate, setFormDate] = useState(todayIST());
@@ -178,6 +180,7 @@ export function QuickLogEffortDialog({
   const effortExceedsSlot = totalActual > slotSpan;
   const canCloseSelectedTask = Boolean(
     task &&
+      !onBehalfOf &&
       task.active !== false &&
       task.isCreator !== false &&
       (task.recurrence === "OPEN" || task.recurrence === "ONE_TIME")
@@ -294,6 +297,7 @@ export function QuickLogEffortDialog({
         fd.set("onHoliday", String(derived.onHoliday));
         fd.set("effortBreakdown", JSON.stringify(breakdown));
         if (requestedByUserId) fd.set("requestedByUserId", requestedByUserId);
+        if (onBehalfOf?.id) fd.set("onBehalfOfUserId", onBehalfOf.id);
         if (selectedViewerIds.length > 0) fd.set("viewerIds", JSON.stringify(selectedViewerIds));
         if (canCloseSelectedTask && closeTaskAfterSave) fd.set("closeTask", "true");
         fd.set("file", file);
@@ -316,6 +320,7 @@ export function QuickLogEffortDialog({
             onHoliday: derived.onHoliday,
             effortBreakdown: breakdown,
             requestedByUserId: requestedByUserId || null,
+            onBehalfOfUserId: onBehalfOf?.id ?? null,
             viewerIds: selectedViewerIds,
             closeTask: canCloseSelectedTask && closeTaskAfterSave,
           }),
@@ -364,6 +369,12 @@ export function QuickLogEffortDialog({
             {formErr && (
               <div className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700">
                 {formErr}
+              </div>
+            )}
+
+            {onBehalfOf && (
+              <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+                Logging effort <strong>on behalf of {onBehalfOf.name}</strong> (@{onBehalfOf.username}) — hours will be credited to their effort log.
               </div>
             )}
 

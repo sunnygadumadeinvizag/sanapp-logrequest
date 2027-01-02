@@ -10,6 +10,7 @@ import {
   canViewTask,
   type TaskSchedule,
 } from "@/lib/tasks";
+import { getSupervisedUserIds } from "@/lib/supervision";
 import { notFound } from "next/navigation";
 
 export const dynamic = "force-dynamic";
@@ -86,10 +87,21 @@ export default async function TaskDetailPage({ params }: Ctx) {
     (u, i, arr) => u && arr.findIndex((x) => x!.id === u!.id) === i
   ) as { id: string; username: string; name: string }[];
 
-  const users = await prisma.appUser.findMany({
-    orderBy: { name: "asc" },
-    select: { id: true, username: true, name: true },
-  });
+  const [users, supervisedIds] = await Promise.all([
+    prisma.appUser.findMany({
+      orderBy: { name: "asc" },
+      select: { id: true, username: true, name: true },
+    }),
+    getSupervisedUserIds(me),
+  ]);
+
+  const isDirectParticipant =
+    task.userId === me.id || task.assignees.some((a) => a.userId === me.id);
+  const isViewerOfTask =
+    !isDirectParticipant &&
+    (me.role === "ADMIN" ||
+      task.viewers.some((v) => v.userId === me.id) ||
+      supervisedIds.includes(task.userId));
 
   const initialTask = {
     id: task.id,
@@ -118,10 +130,11 @@ export default async function TaskDetailPage({ params }: Ctx) {
     requesters: task.requesters.map((r) => r.user),
     participants,
     isCreator: task.userId === me.id,
-    canLog:
-      me.role === "ADMIN" ||
-      task.userId === me.id ||
-      task.assignees.some((a) => a.userId === me.id),
+    canLog: isDirectParticipant || isViewerOfTask,
+    logOnBehalfOf:
+      isViewerOfTask && task.user
+        ? { id: task.user.id, username: task.user.username, name: task.user.name }
+        : null,
     currentPeriod: cur,
     currentLog: mine
       ? {

@@ -18,6 +18,7 @@ import {
   logTaskEvent,
   periodKeyFor,
   recurrenceLabel,
+  resolveLogActorForTask,
   type TaskSchedule,
 } from "@/lib/tasks";
 
@@ -431,6 +432,10 @@ export async function POST(request: NextRequest) {
     typeof body.requestedByUserId === "string" && body.requestedByUserId.trim()
       ? body.requestedByUserId.trim()
       : null;
+  const onBehalfOfUserId =
+    typeof body.onBehalfOfUserId === "string" && body.onBehalfOfUserId.trim()
+      ? body.onBehalfOfUserId.trim()
+      : null;
   const viewerIds = parseViewerIds(body.viewerIds, me.id);
 
   if (source === "REQUEST") {
@@ -512,12 +517,27 @@ export async function POST(request: NextRequest) {
   // source === "TASK"
   const task = await prisma.recurringTask.findUnique({
     where: { id: targetId },
-    include: { assignees: { select: { userId: true } } },
+    include: {
+      user: { select: { id: true, name: true } },
+      assignees: { select: { userId: true } },
+    },
   });
   if (!task) return NextResponse.json({ error: "task_not_found" }, { status: 404 });
-  if (!(await canLogOnTask(task, me))) {
+  const actor = await resolveLogActorForTask(task, me, onBehalfOfUserId);
+  if (!actor.allowed) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
+  const logUserId = actor.effectiveUserId;
+  const onBehalfName = actor.isOnBehalf
+    ? logUserId === task.userId
+      ? task.user.name
+      : (
+          await prisma.appUser.findUnique({
+            where: { id: logUserId },
+            select: { name: true },
+          })
+        )?.name ?? "user"
+    : null;
   if (!task.excludeFromWorkHours && actualMinutes < 1) {
     return NextResponse.json({ error: "actual_minutes_required" }, { status: 400 });
   }
@@ -541,7 +561,7 @@ export async function POST(request: NextRequest) {
   };
   const canonicalKey = periodKeyFor(schedule, dayStartUtc);
   const existing = await prisma.recurringTaskLog.findUnique({
-    where: { taskId_periodKey_userId: { taskId: task.id, periodKey: canonicalKey, userId: me.id } },
+    where: { taskId_periodKey_userId: { taskId: task.id, periodKey: canonicalKey, userId: logUserId } },
     select: { id: true, status: true },
   });
 
@@ -557,7 +577,7 @@ export async function POST(request: NextRequest) {
     ? await prisma.recurringTaskLog.create({
         data: {
           taskId: task.id,
-          userId: me.id,
+          userId: logUserId,
           periodKey: key,
           status: "COMPLETED",
           minutes: actualMinutes,
@@ -575,7 +595,7 @@ export async function POST(request: NextRequest) {
         },
       })
     : await prisma.recurringTaskLog.upsert({
-        where: { taskId_periodKey_userId: { taskId: task.id, periodKey: key, userId: me.id } },
+        where: { taskId_periodKey_userId: { taskId: task.id, periodKey: key, userId: logUserId } },
         update: {
           status: "COMPLETED",
           minutes: actualMinutes,
@@ -593,7 +613,7 @@ export async function POST(request: NextRequest) {
         },
         create: {
           taskId: task.id,
-          userId: me.id,
+          userId: logUserId,
           periodKey: key,
           status: "COMPLETED",
           minutes: actualMinutes,
@@ -650,7 +670,7 @@ export async function POST(request: NextRequest) {
     userId: me.id,
     periodKey: key,
     type: "CREATED",
-    message: `Logged ${actualMinutes} min for ${date}${note ? ` — ${note}` : ""}`,
+    message: `Logged ${actualMinutes} min for ${date}${onBehalfName ? ` (on behalf of ${onBehalfName})` : ""}${note ? ` — ${note}` : ""}`,
     minutes: actualMinutes,
     status: "COMPLETED",
   });
@@ -659,6 +679,7 @@ export async function POST(request: NextRequest) {
   let taskClosed = false;
   if (
     closeTask &&
+    !actor.isOnBehalf &&
     (task.recurrence === "OPEN" || task.recurrence === "ONE_TIME") &&
     (task.userId === me.id || me.role === "ADMIN") &&
     task.active
