@@ -56,6 +56,9 @@ export function NewTaskForm({
   const [specificDate, setSpecificDate] = useState("");
   const [transferOwnership, setTransferOwnership] = useState(false);
   const [ownerUserId, setOwnerUserId] = useState("");
+  const [assignOthers, setAssignOthers] = useState(false);
+  const [addViewers, setAddViewers] = useState(false);
+  const [specifyRequesters, setSpecifyRequesters] = useState(false);
   const [assigneeIds, setAssigneeIds] = useState<string[]>([]);
   const [viewerIds, setViewerIds] = useState<string[]>([]);
   const [requesterIds, setRequesterIds] = useState<string[]>([meId]);
@@ -374,150 +377,209 @@ export function NewTaskForm({
         </div>
       )}
 
-      <div className="rounded-lg border p-3">
-        <Label className="text-sm font-medium">
-          {transferOwnership ? "Additional assignees (optional)" : "Assign to"}
-        </Label>
-        <p className="mb-2 text-xs text-muted-foreground">
-          Assigned people (and you, the creator) can each log time and comments for this task.
-          Leave everyone unchecked to keep it a personal task.
-        </p>
-        {others.length > 0 && (
-          <div className="relative mb-2">
-            <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-2.5" />
-            <Input
-              value={assigneeSearch}
-              onChange={(e) => setAssigneeSearch(e.target.value)}
-              placeholder="Search users to assign…"
-              className="h-8 pl-8 text-xs"
-            />
-          </div>
-        )}
-        {filteredAssignees.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No matching users.</p>
-        ) : (
-          <div className="max-h-44 space-y-1.5 overflow-y-auto">
-            {filteredAssignees.map((u) => (
-              <label
-                key={u.id}
-                className="flex cursor-pointer items-center gap-2 rounded-md border px-2 py-1.5 text-sm hover:bg-muted/40"
-              >
-                <Checkbox
-                  checked={assigneeIds.includes(u.id)}
-                  onCheckedChange={() => toggleAssignee(u.id)}
-                />
-                <span className="min-w-0 flex-1 truncate">
-                  {u.name}{" "}
-                  <span className="text-xs text-muted-foreground">
-                    (@{u.username} · {u.role})
-                  </span>
-                </span>
-              </label>
-            ))}
-          </div>
-        )}
-        {assigneeIds.length > 0 && (
-          <p className="mt-2 text-xs text-primary">
-            {assigneeIds.length} assignee{assigneeIds.length === 1 ? "" : "s"} selected
-          </p>
-        )}
-      </div>
-
-      <div className="rounded-lg border p-3">
-        <Label className="text-sm font-medium">Viewers (optional)</Label>
-        <p className="mb-2 text-xs text-muted-foreground">
-          Add people who can view all work, logged hours, comments, and attachments on this task
-          (even for personal tasks), without being required to log hours themselves.
-        </p>
-        {others.length > 0 && (
-          <div className="relative mb-2">
-            <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-2.5" />
-            <Input
-              value={viewerSearch}
-              onChange={(e) => setViewerSearch(e.target.value)}
-              placeholder="Search users to add as viewers…"
-              className="h-8 pl-8 text-xs"
-            />
-          </div>
-        )}
-        {filteredViewers.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No matching users.</p>
-        ) : (
-          <div className="max-h-44 space-y-1.5 overflow-y-auto">
-            {filteredViewers.map((u) => (
-              <label
-                key={u.id}
-                className="flex cursor-pointer items-center gap-2 rounded-md border px-2 py-1.5 text-sm hover:bg-muted/40"
-              >
-                <Checkbox
-                  checked={viewerIds.includes(u.id)}
-                  onCheckedChange={() => toggleViewer(u.id)}
-                />
-                <span className="min-w-0 flex-1 truncate">
-                  {u.name}{" "}
-                  <span className="text-xs text-muted-foreground">
-                    (@{u.username} · {u.role})
-                  </span>
-                </span>
-              </label>
-            ))}
-          </div>
-        )}
-        {viewerIds.length > 0 && (
-          <p className="mt-2 text-xs text-primary">
-            {viewerIds.length} viewer{viewerIds.length === 1 ? "" : "s"} selected
-          </p>
-        )}
-      </div>
-
-      <div className="rounded-lg border p-3">
-        <Label className="text-sm font-medium">Requested by (self and/or other users)</Label>
-        <p className="mb-2 text-xs text-muted-foreground">
-          Everyone listed here can monitor this task&apos;s status, comments, and logged hours.
-        </p>
-        <label className="mb-2 flex cursor-pointer items-center gap-2 rounded-md border bg-muted/20 px-2 py-1.5 text-sm font-medium">
+      <div className="space-y-3 rounded-lg border p-3">
+        <label className="flex cursor-pointer items-start gap-2.5 text-sm font-medium">
           <Checkbox
-            checked={requesterIds.includes(meId)}
-            onCheckedChange={() => toggleRequester(meId)}
+            checked={assignOthers}
+            onCheckedChange={(v) => {
+              const next = v === true;
+              setAssignOthers(next);
+              if (!next) {
+                setAssigneeIds([]);
+                setAssigneeSearch("");
+              }
+            }}
+            className="mt-0.5"
           />
-          <span>Self (you)</span>
+          <span>
+            {transferOwnership ? "Additional assignees (optional)" : "Assign to"}
+            <span className="mt-0.5 block text-xs font-normal text-muted-foreground">
+              Assigned people (and you, the creator) can each log time and comments for this task.
+              Leave unchecked to keep it a personal task.
+            </span>
+          </span>
         </label>
-        {others.length > 0 && (
-          <div className="relative mb-2">
-            <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-2.5" />
-            <Input
-              value={requesterSearch}
-              onChange={(e) => setRequesterSearch(e.target.value)}
-              placeholder="Search additional requesters…"
-              className="h-8 pl-8 text-xs"
-            />
-          </div>
-        )}
-        {filteredRequesters.length > 0 && (
-          <div className="max-h-44 space-y-1.5 overflow-y-auto">
-            {filteredRequesters.map((u) => (
-              <label
-                key={u.id}
-                className="flex cursor-pointer items-center gap-2 rounded-md border px-2 py-1.5 text-sm hover:bg-muted/40"
-              >
-                <Checkbox
-                  checked={requesterIds.includes(u.id)}
-                  onCheckedChange={() => toggleRequester(u.id)}
+        {assignOthers && (
+          <div>
+            {others.length > 0 && (
+              <div className="relative mb-2">
+                <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-2.5" />
+                <Input
+                  value={assigneeSearch}
+                  onChange={(e) => setAssigneeSearch(e.target.value)}
+                  placeholder="Search users to assign…"
+                  className="h-8 pl-8 text-xs"
                 />
-                <span className="min-w-0 flex-1 truncate">
-                  {u.name}{" "}
-                  <span className="text-xs text-muted-foreground">
-                    (@{u.username} · {u.role})
-                  </span>
-                </span>
-              </label>
-            ))}
+              </div>
+            )}
+            {filteredAssignees.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No matching users.</p>
+            ) : (
+              <div className="max-h-44 space-y-1.5 overflow-y-auto">
+                {filteredAssignees.map((u) => (
+                  <label
+                    key={u.id}
+                    className="flex cursor-pointer items-center gap-2 rounded-md border px-2 py-1.5 text-sm hover:bg-muted/40"
+                  >
+                    <Checkbox
+                      checked={assigneeIds.includes(u.id)}
+                      onCheckedChange={() => toggleAssignee(u.id)}
+                    />
+                    <span className="min-w-0 flex-1 truncate">
+                      {u.name}{" "}
+                      <span className="text-xs text-muted-foreground">
+                        (@{u.username} · {u.role})
+                      </span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            )}
+            {assigneeIds.length > 0 && (
+              <p className="mt-2 text-xs text-primary">
+                {assigneeIds.length} assignee{assigneeIds.length === 1 ? "" : "s"} selected
+              </p>
+            )}
           </div>
         )}
-        {requesterIds.length > 0 && (
-          <p className="mt-2 text-xs text-primary">
-            {requesterIds.length} requester{requesterIds.length === 1 ? "" : "s"} selected
-          </p>
+      </div>
+
+      <div className="space-y-3 rounded-lg border p-3">
+        <label className="flex cursor-pointer items-start gap-2.5 text-sm font-medium">
+          <Checkbox
+            checked={addViewers}
+            onCheckedChange={(v) => {
+              const next = v === true;
+              setAddViewers(next);
+              if (!next) {
+                setViewerIds([]);
+                setViewerSearch("");
+              }
+            }}
+            className="mt-0.5"
+          />
+          <span>
+            Viewers (optional)
+            <span className="mt-0.5 block text-xs font-normal text-muted-foreground">
+              Add people who can view all work, logged hours, comments, and attachments on this task
+              (even for personal tasks), without being required to log hours themselves.
+            </span>
+          </span>
+        </label>
+        {addViewers && (
+          <div>
+            {others.length > 0 && (
+              <div className="relative mb-2">
+                <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-2.5" />
+                <Input
+                  value={viewerSearch}
+                  onChange={(e) => setViewerSearch(e.target.value)}
+                  placeholder="Search users to add as viewers…"
+                  className="h-8 pl-8 text-xs"
+                />
+              </div>
+            )}
+            {filteredViewers.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No matching users.</p>
+            ) : (
+              <div className="max-h-44 space-y-1.5 overflow-y-auto">
+                {filteredViewers.map((u) => (
+                  <label
+                    key={u.id}
+                    className="flex cursor-pointer items-center gap-2 rounded-md border px-2 py-1.5 text-sm hover:bg-muted/40"
+                  >
+                    <Checkbox
+                      checked={viewerIds.includes(u.id)}
+                      onCheckedChange={() => toggleViewer(u.id)}
+                    />
+                    <span className="min-w-0 flex-1 truncate">
+                      {u.name}{" "}
+                      <span className="text-xs text-muted-foreground">
+                        (@{u.username} · {u.role})
+                      </span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            )}
+            {viewerIds.length > 0 && (
+              <p className="mt-2 text-xs text-primary">
+                {viewerIds.length} viewer{viewerIds.length === 1 ? "" : "s"} selected
+              </p>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div className="space-y-3 rounded-lg border p-3">
+        <label className="flex cursor-pointer items-start gap-2.5 text-sm font-medium">
+          <Checkbox
+            checked={specifyRequesters}
+            onCheckedChange={(v) => {
+              const next = v === true;
+              setSpecifyRequesters(next);
+              if (!next) {
+                setRequesterIds(transferOwnership ? [] : [meId]);
+                setRequesterSearch("");
+              }
+            }}
+            className="mt-0.5"
+          />
+          <span>
+            Requested by (self and/or other users)
+            <span className="mt-0.5 block text-xs font-normal text-muted-foreground">
+              Everyone listed here can monitor this task&apos;s status, comments, and logged hours.
+              Defaults to you unless transferring ownership.
+            </span>
+          </span>
+        </label>
+        {specifyRequesters && (
+          <div>
+            <label className="mb-2 flex cursor-pointer items-center gap-2 rounded-md border bg-muted/20 px-2 py-1.5 text-sm font-medium">
+              <Checkbox
+                checked={requesterIds.includes(meId)}
+                onCheckedChange={() => toggleRequester(meId)}
+              />
+              <span>Self (you)</span>
+            </label>
+            {others.length > 0 && (
+              <div className="relative mb-2">
+                <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-2.5" />
+                <Input
+                  value={requesterSearch}
+                  onChange={(e) => setRequesterSearch(e.target.value)}
+                  placeholder="Search additional requesters…"
+                  className="h-8 pl-8 text-xs"
+                />
+              </div>
+            )}
+            {filteredRequesters.length > 0 && (
+              <div className="max-h-44 space-y-1.5 overflow-y-auto">
+                {filteredRequesters.map((u) => (
+                  <label
+                    key={u.id}
+                    className="flex cursor-pointer items-center gap-2 rounded-md border px-2 py-1.5 text-sm hover:bg-muted/40"
+                  >
+                    <Checkbox
+                      checked={requesterIds.includes(u.id)}
+                      onCheckedChange={() => toggleRequester(u.id)}
+                    />
+                    <span className="min-w-0 flex-1 truncate">
+                      {u.name}{" "}
+                      <span className="text-xs text-muted-foreground">
+                        (@{u.username} · {u.role})
+                      </span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            )}
+            {requesterIds.length > 0 && (
+              <p className="mt-2 text-xs text-primary">
+                {requesterIds.length} requester{requesterIds.length === 1 ? "" : "s"} selected
+              </p>
+            )}
+          </div>
         )}
       </div>
 
