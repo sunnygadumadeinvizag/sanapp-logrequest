@@ -33,6 +33,7 @@ import {
 import {
   Briefcase,
   CalendarDays,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -114,6 +115,19 @@ type SelectableTask = {
   parentTaskTitle?: string | null;
 };
 
+type DueTaskItem = {
+  id: string;
+  title: string;
+  parentTaskTitle: string | null;
+  recurrence: string;
+  recurrenceLabel: string;
+  isEvent: boolean;
+  excludeFromWorkHours: boolean;
+  doneForDate: boolean;
+  loggedMinutes: number;
+  status: "DONE" | "MISSED" | "PENDING";
+};
+
 type DayCalendarResp = {
   date: string;
   entries: EffortEntry[];
@@ -124,6 +138,7 @@ type DayCalendarResp = {
     taskMinutes: number;
     count: number;
   };
+  dueTasks?: DueTaskItem[];
   requests: SelectableRequest[];
   tasks: SelectableTask[];
   users: SimpleUser[];
@@ -331,6 +346,7 @@ export function MyTasksCalendarClient() {
   const [quickTaskParentId, setQuickTaskParentId] = useState("");
   const [quickTaskBusy, setQuickTaskBusy] = useState(false);
   const [closeTaskAfterSave, setCloseTaskAfterSave] = useState(false);
+  const [showCompletedDue, setShowCompletedDue] = useState(true);
 
   // Delete confirmation
   const [deleteTarget, setDeleteTarget] = useState<EffortEntry | null>(null);
@@ -434,6 +450,47 @@ export function MyTasksCalendarClient() {
       setDialogOpen(true);
     },
     [date, data]
+  );
+
+  const openCreateDialogForTask = useCallback(
+    (task: { id: string; isEvent?: boolean; excludeFromWorkHours?: boolean }) => {
+      const isTodaySel = date === todayIST();
+      let safeStart = 540;
+      let safeEnd = 600;
+      if (isTodaySel) {
+        const rounded = Math.floor(nowMinIST() / 5) * 5;
+        safeStart = Math.max(0, Math.min(1435, rounded >= 60 ? rounded - 60 : 540));
+        safeEnd = Math.min(1440, safeStart + 60);
+      }
+      const isZeroDefault = Boolean(task.isEvent || task.excludeFromWorkHours);
+      const defaultActual = isZeroDefault ? 0 : Math.max(5, safeEnd - safeStart);
+      setEditingEntry(null);
+      setFormDate(date);
+      setStartMin(safeStart);
+      setEndMin(task.isEvent ? safeStart : safeEnd);
+      setActualFromMinutes(defaultActual);
+      setSource("TASK");
+      setTargetId(task.id);
+      setNote("");
+      setLocation("");
+      setInCampus(true);
+      setOnLeave(false);
+      setBeyondHoursOffice(false);
+      setBeyondHoursHome(false);
+      setOnHoliday(false);
+      setBreakdown(defaultEffortBreakdown(safeStart, task.isEvent ? safeStart : safeEnd, defaultActual));
+      setRequestedByUserId("");
+      setSelectedViewerIds([]);
+      setViewerPickerValue("");
+      setFile(null);
+      setFormErr(null);
+      setQuickTaskOpen(false);
+      setQuickTaskTitle("");
+      setQuickTaskParentId("");
+      setCloseTaskAfterSave(false);
+      setDialogOpen(true);
+    },
+    [date]
   );
 
   const openEditDialog = (entry: EffortEntry) => {
@@ -554,18 +611,27 @@ export function MyTasksCalendarClient() {
   }
 
   const selectedTaskObj =
-    source === "TASK" ? data?.tasks.find((t) => t.id === targetId) : undefined;
+    (editingEntry ? editingEntry.source === "TASK" : source === "TASK")
+      ? data?.tasks.find((t) => t.id === targetId)
+      : undefined;
   const isEventSelected = editingEntry
-    ? Boolean(editingEntry.isEvent)
+    ? selectedTaskObj
+      ? Boolean(selectedTaskObj.isEvent)
+      : Boolean(editingEntry.isEvent)
     : Boolean(source === "TASK" && selectedTaskObj?.isEvent);
   const isNonWorkSelected = editingEntry
-    ? Boolean(editingEntry.excludeFromWorkHours)
+    ? selectedTaskObj
+      ? Boolean(selectedTaskObj.excludeFromWorkHours)
+      : Boolean(editingEntry.excludeFromWorkHours)
     : Boolean(selectedTaskObj?.excludeFromWorkHours);
   const canCloseSelectedTask = editingEntry
     ? editingEntry.source === "TASK" &&
-      Boolean(editingEntry.taskIsCreator) &&
+      Boolean(
+        selectedTaskObj ? selectedTaskObj.isCreator : editingEntry.taskIsCreator
+      ) &&
       editingEntry.taskActive !== false &&
-      (editingEntry.taskRecurrence === "OPEN" || editingEntry.taskRecurrence === "ONE_TIME")
+      ((selectedTaskObj?.recurrence ?? editingEntry.taskRecurrence) === "OPEN" ||
+        (selectedTaskObj?.recurrence ?? editingEntry.taskRecurrence) === "ONE_TIME")
     : source === "TASK" &&
       Boolean(selectedTaskObj?.isCreator) &&
       (selectedTaskObj?.recurrence === "OPEN" || selectedTaskObj?.recurrence === "ONE_TIME");
@@ -677,10 +743,12 @@ export function MyTasksCalendarClient() {
           body: JSON.stringify({
             source: editingEntry.source,
             id: editingEntry.id,
+            targetId: targetId || editingEntry.targetId,
             date: formDate,
+            isEvent: isEventSelected,
             startMin,
-            endMin,
-            actualMinutes: totalActual,
+            endMin: isEventSelected ? startMin : endMin,
+            actualMinutes: isEventSelected ? 0 : totalActual,
             note,
             location: editingEntry.source === "REQUEST" ? location : undefined,
             inCampus: editingEntry.source === "REQUEST" ? inCampus : undefined,
@@ -832,6 +900,46 @@ export function MyTasksCalendarClient() {
         keywords: `${r.code} ${r.title} ${r.categoryName}`,
       })),
     [data?.requests]
+  );
+
+  const editTaskOptions = useMemo(() => {
+    if (!editingEntry || editingEntry.source !== "TASK") return taskOptions;
+    if (taskOptions.some((o) => o.value === editingEntry.targetId)) return taskOptions;
+    return [
+      {
+        value: editingEntry.targetId,
+        label: editingEntry.parentTaskTitle
+          ? `${editingEntry.parentTaskTitle} › ${editingEntry.title}`
+          : editingEntry.title,
+        description: editingEntry.subtitle,
+        keywords: editingEntry.title,
+      },
+      ...taskOptions,
+    ];
+  }, [editingEntry, taskOptions]);
+
+  const editRequestOptions = useMemo(() => {
+    if (!editingEntry || editingEntry.source !== "REQUEST") return requestOptions;
+    if (requestOptions.some((o) => o.value === editingEntry.targetId)) return requestOptions;
+    return [
+      {
+        value: editingEntry.targetId,
+        label: editingEntry.requestNumber
+          ? `REQ-${String(editingEntry.requestNumber).padStart(4, "0")} — ${editingEntry.title}`
+          : editingEntry.title,
+        description: editingEntry.subtitle,
+        keywords: editingEntry.title,
+      },
+      ...requestOptions,
+    ];
+  }, [editingEntry, requestOptions]);
+
+  const dueTasks = useMemo(() => data?.dueTasks ?? [], [data?.dueTasks]);
+  const duePendingCount = useMemo(() => dueTasks.filter((t) => !t.doneForDate).length, [dueTasks]);
+  const dueDoneCount = useMemo(() => dueTasks.filter((t) => t.doneForDate).length, [dueTasks]);
+  const visibleDueTasks = useMemo(
+    () => (showCompletedDue ? dueTasks : dueTasks.filter((t) => !t.doneForDate)),
+    [dueTasks, showCompletedDue]
   );
 
   const userOptions = useMemo(
@@ -993,6 +1101,89 @@ export function MyTasksCalendarClient() {
           </div>
         </div>
       </div>
+
+      {/* Due & Daily Tasks — 1-click to log effort */}
+      {dueTasks.length > 0 && (
+        <div className="rounded-lg border bg-card p-3">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                Due &amp; Daily Tasks
+              </p>
+              <Badge variant={duePendingCount > 0 ? "secondary" : "outline"} className="text-[10px]">
+                {duePendingCount} pending · {dueDoneCount} done
+              </Badge>
+            </div>
+            {dueDoneCount > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowCompletedDue((v) => !v)}
+                className="text-[11px] font-medium text-primary hover:underline"
+              >
+                {showCompletedDue ? "Hide done" : `Show done (${dueDoneCount})`}
+              </button>
+            )}
+          </div>
+          {visibleDueTasks.length === 0 ? (
+            <p className="text-xs text-muted-foreground">
+              All due &amp; daily tasks are logged for {date}.
+            </p>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              {visibleDueTasks.map((t) => {
+                const displayName = t.parentTaskTitle ? `${t.parentTaskTitle} › ${t.title}` : t.title;
+                if (t.doneForDate) {
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => openCreateDialogForTask(t)}
+                      title={`Already logged for ${date}. Click to log again.`}
+                      className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-emerald-200 bg-emerald-50/70 px-2.5 py-1.5 text-left text-xs text-emerald-900 transition hover:bg-emerald-100/80 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                      <span className="truncate font-medium">{displayName}</span>
+                      <span className="shrink-0 rounded bg-emerald-100 px-1 py-px text-[10px] font-semibold text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200">
+                        {t.isEvent ? "Logged" : t.loggedMinutes > 0 ? fmtDuration(t.loggedMinutes) : "Done"}
+                      </span>
+                    </button>
+                  );
+                }
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => openCreateDialogForTask(t)}
+                    title={`Click to log ${t.isEvent ? "event" : "effort"} for ${date}`}
+                    className={`inline-flex max-w-full items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-left text-xs transition ${
+                      t.status === "MISSED"
+                        ? "border-destructive/50 bg-destructive/5 text-foreground hover:bg-destructive/10"
+                        : t.isEvent
+                          ? "border-violet-300 bg-violet-50/70 text-violet-950 hover:bg-violet-100/80 dark:border-violet-800 dark:bg-violet-950/30 dark:text-violet-100"
+                          : "border-amber-300 bg-amber-50/60 text-foreground hover:bg-amber-100/70 dark:border-amber-800 dark:bg-amber-950/25"
+                    }`}
+                  >
+                    <span className="truncate font-medium">{displayName}</span>
+                    <Badge
+                      variant="outline"
+                      className={`shrink-0 px-1 py-0 text-[9px] font-semibold ${
+                        t.isEvent
+                          ? "border-violet-300 text-violet-700 dark:text-violet-300"
+                          : t.status === "MISSED"
+                            ? "border-destructive/50 text-destructive"
+                            : ""
+                      }`}
+                    >
+                      {t.isEvent ? "Event" : t.status === "MISSED" ? "Missed" : t.recurrenceLabel}
+                    </Badge>
+                    <span className="shrink-0 text-[10px] font-semibold text-primary">+ Log</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Unscheduled / All-Day Efforts */}
       {unscheduled.length > 0 && (
@@ -1627,8 +1818,12 @@ export function MyTasksCalendarClient() {
               </div>
             ) : (
               <div
-                className={`rounded-md border border-l-4 bg-muted/20 p-2.5 text-sm ${
-                  editingEntry.source === "REQUEST" ? "border-l-blue-500" : "border-l-emerald-500"
+                className={`space-y-2 rounded-md border border-l-4 bg-muted/20 p-2.5 text-sm ${
+                  editingEntry.source === "REQUEST"
+                    ? "border-l-blue-500"
+                    : isEventSelected
+                      ? "border-l-violet-500"
+                      : "border-l-emerald-500"
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
@@ -1636,18 +1831,53 @@ export function MyTasksCalendarClient() {
                     <Badge variant={editingEntry.source === "REQUEST" ? "secondary" : "outline"}>
                       {editingEntry.source === "REQUEST"
                         ? `REQ-${editingEntry.requestNumber}`
-                        : "TASK"}
+                        : isEventSelected
+                          ? "EVENT"
+                          : "TASK"}
                     </Badge>
-                    <span className="font-semibold">{editingEntry.title}</span>
+                    <span className="font-semibold">
+                      {editingEntry.source === "REQUEST"
+                        ? editRequestOptions.find((o) => o.value === targetId)?.label ?? editingEntry.title
+                        : editTaskOptions.find((o) => o.value === targetId)?.label ?? editingEntry.title}
+                    </span>
                   </div>
                   <Link
                     href={`/tasks/effort/${editingEntry.id}?source=${editingEntry.source}`}
-                    className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                    className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-primary hover:underline"
                   >
                     <MessageSquare className="h-3.5 w-3.5" /> Comments ({editingEntry.commentCount ?? 0})
                   </Link>
                 </div>
-                <p className="mt-0.5 text-xs text-muted-foreground">{editingEntry.subtitle}</p>
+                <div className="space-y-1">
+                  <Label className="text-[11px] text-muted-foreground">
+                    {editingEntry.source === "REQUEST"
+                      ? "Change Request (if logged under wrong request)"
+                      : "Change Task (if logged under wrong task)"}
+                  </Label>
+                  <SearchableSelect
+                    options={
+                      editingEntry.source === "REQUEST" ? editRequestOptions : editTaskOptions
+                    }
+                    value={targetId}
+                    onValueChange={setTargetId}
+                    placeholder={
+                      editingEntry.source === "REQUEST" ? "Select request..." : "Select task..."
+                    }
+                    searchPlaceholder={
+                      editingEntry.source === "REQUEST"
+                        ? "Search by REQ-# or title..."
+                        : "Search tasks..."
+                    }
+                    className="h-9 bg-background"
+                    maxResults={300}
+                  />
+                </div>
+                {targetId !== editingEntry.targetId && (
+                  <p className="text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                    This effort entry will be moved to the newly selected{" "}
+                    {editingEntry.source === "REQUEST" ? "request" : "task"} when you save.
+                  </p>
+                )}
               </div>
             )}
 

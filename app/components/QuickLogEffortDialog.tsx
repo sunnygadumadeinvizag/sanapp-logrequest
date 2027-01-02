@@ -148,6 +148,36 @@ export function QuickLogEffortDialog({
   const [closeTaskAfterSave, setCloseTaskAfterSave] = useState(false);
   const [saving, setSaving] = useState(false);
   const [formErr, setFormErr] = useState<string | null>(null);
+  const [editTargetId, setEditTargetId] = useState("");
+  const [reassignTasks, setReassignTasks] = useState<
+    {
+      id: string;
+      title: string;
+      recurrenceLabel: string;
+      isEvent?: boolean;
+      excludeFromWorkHours?: boolean;
+      parentTaskTitle?: string | null;
+    }[]
+  >([]);
+
+  useEffect(() => {
+    if (!open || !editingEntry || editingEntry.source !== "TASK") {
+      setReassignTasks([]);
+      return;
+    }
+    let cancelled = false;
+    fetch(apiPath(`/api/tasks/day-calendar?date=${editingEntry.date || todayIST()}`), {
+      cache: "no-store",
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!cancelled && Array.isArray(d?.tasks)) setReassignTasks(d.tasks);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [open, editingEntry]);
 
   useEffect(() => {
     if (!open || (!task && !editingEntry)) return;
@@ -159,6 +189,7 @@ export function QuickLogEffortDialog({
         : editingEntry.endMin != null && editingEntry.endMin > sMin
           ? editingEntry.endMin
           : Math.min(1440, sMin + Math.max(5, editingEntry.minutes || 60));
+      setEditTargetId(editingEntry.refId);
       setFormDate(editingEntry.date || todayIST());
       setStartMin(sMin);
       setEndMin(eMin);
@@ -230,14 +261,46 @@ export function QuickLogEffortDialog({
   );
 
   const isEditing = Boolean(editingEntry);
-  const isEventTask = Boolean(editingEntry ? editingEntry.isEvent : task?.isEvent);
+  const pickedReassignTask =
+    isEditing && editingEntry?.source === "TASK"
+      ? reassignTasks.find((t) => t.id === editTargetId)
+      : undefined;
+  const isEventTask = Boolean(
+    editingEntry
+      ? pickedReassignTask && editTargetId !== editingEntry.refId
+        ? pickedReassignTask.isEvent
+        : editingEntry.isEvent
+      : task?.isEvent
+  );
   const slotSpan = Math.max(5, endMin - startMin);
   const totalActual = isEventTask
     ? 0
     : Math.max(0, (Number(actualHours) || 0) * 60 + (Number(actualMins) || 0));
   const isNonWorkSelected = Boolean(
-    editingEntry ? editingEntry.excludeFromWorkHours : task?.excludeFromWorkHours
+    editingEntry
+      ? pickedReassignTask && editTargetId !== editingEntry.refId
+        ? pickedReassignTask.excludeFromWorkHours
+        : editingEntry.excludeFromWorkHours
+      : task?.excludeFromWorkHours
   );
+  const reassignTaskOptions = useMemo(() => {
+    if (!editingEntry || editingEntry.source !== "TASK") return [];
+    const opts = reassignTasks.map((t) => ({
+      value: t.id,
+      label: t.parentTaskTitle ? `${t.parentTaskTitle} › ${t.title}` : t.title,
+      description: t.parentTaskTitle ? `Sub-task · ${t.recurrenceLabel}` : t.recurrenceLabel,
+      keywords: `${t.title} ${t.parentTaskTitle ?? ""} ${t.recurrenceLabel}`,
+    }));
+    if (!opts.some((o) => o.value === editingEntry.refId)) {
+      opts.unshift({
+        value: editingEntry.refId,
+        label: editingEntry.title,
+        description: "Current task",
+        keywords: editingEntry.title,
+      });
+    }
+    return opts;
+  }, [editingEntry, reassignTasks]);
   const effortExceedsSlot = !isEventTask && totalActual > slotSpan;
   const canCloseSelectedTask = Boolean(
     !isEditing &&
@@ -356,6 +419,10 @@ export function QuickLogEffortDialog({
           body: JSON.stringify({
             source: editingEntry.source,
             id: editingEntry.id,
+            targetId:
+              editingEntry.source === "TASK" && editTargetId
+                ? editTargetId
+                : editingEntry.refId,
             date: formDate,
             isEvent: isEventTask,
             startMin: submitStartMin,
@@ -480,7 +547,7 @@ export function QuickLogEffortDialog({
 
             {/* Selected task pill */}
             <div
-              className={`rounded-md border border-l-4 bg-muted/20 p-2.5 text-sm ${
+              className={`space-y-2 rounded-md border border-l-4 bg-muted/20 p-2.5 text-sm ${
                 isEventTask ? "border-l-violet-500" : "border-l-emerald-500"
               }`}
             >
@@ -496,9 +563,35 @@ export function QuickLogEffortDialog({
                   <Badge variant="outline">{REC_LABELS[task.recurrence] ?? task.recurrence}</Badge>
                 )}
                 <span className="font-medium break-words">
-                  {editingEntry ? editingEntry.title : task?.title}
+                  {isEditing && editingEntry?.source === "TASK"
+                    ? reassignTaskOptions.find((o) => o.value === editTargetId)?.label ??
+                      editingEntry.title
+                    : editingEntry
+                      ? editingEntry.title
+                      : task?.title}
                 </span>
               </div>
+              {isEditing && editingEntry?.source === "TASK" && (
+                <div className="space-y-1">
+                  <Label className="text-[11px] text-muted-foreground">
+                    Task (change if logged under wrong task)
+                  </Label>
+                  <SearchableSelect
+                    options={reassignTaskOptions}
+                    value={editTargetId}
+                    onValueChange={setEditTargetId}
+                    placeholder="Select task..."
+                    searchPlaceholder="Search tasks..."
+                    className="h-9 bg-background"
+                    maxResults={300}
+                  />
+                  {editTargetId && editTargetId !== editingEntry.refId && (
+                    <p className="text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                      This effort entry will be moved to the newly selected task when you save.
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
 
             {isEventTask ? (

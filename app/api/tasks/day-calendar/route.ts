@@ -13,6 +13,8 @@ import {
   ALLOWED_TASK_PDF,
   MAX_PDF_BYTES,
   canLogOnTask,
+  isDueEligibleTask,
+  isScheduledDay,
   istDateFromString,
   istDateKey,
   logTaskEvent,
@@ -197,6 +199,11 @@ export async function GET(request: NextRequest) {
         title: true,
         userId: true,
         recurrence: true,
+        weekday: true,
+        dayOfMonth: true,
+        monthOfYear: true,
+        anchorMonth: true,
+        specificDate: true,
         excludeFromWorkHours: true,
         isEvent: true,
         parentTaskId: true,
@@ -306,6 +313,102 @@ export async function GET(request: NextRequest) {
     .filter((e) => e.source === "TASK" && e.excludeFromWorkHours)
     .reduce((sum, e) => sum + e.actualMinutes, 0);
 
+  // Build due & daily tasks visible directly on the calendar view
+  const dueEligibleTasks = myTasks.filter((t) => isDueEligibleTask(t));
+  const dueTaskIds = dueEligibleTasks.map((t) => t.id);
+  const periodKeyByTaskId = new Map<string, string>();
+  for (const t of dueEligibleTasks) {
+    periodKeyByTaskId.set(
+      t.id,
+      periodKeyFor(
+        {
+          recurrence: t.recurrence,
+          weekday: t.weekday,
+          dayOfMonth: t.dayOfMonth,
+          monthOfYear: t.monthOfYear,
+          anchorMonth: t.anchorMonth,
+          specificDate: t.specificDate,
+        },
+        dayStartUtc
+      )
+    );
+  }
+  const relevantPeriodKeys = [...new Set(periodKeyByTaskId.values())];
+  const duePeriodLogs =
+    dueTaskIds.length > 0 && relevantPeriodKeys.length > 0
+      ? await prisma.recurringTaskLog.findMany({
+          where: {
+            userId: me.id,
+            taskId: { in: dueTaskIds },
+            periodKey: { in: relevantPeriodKeys },
+          },
+          select: { taskId: true, periodKey: true, status: true, minutes: true },
+        })
+      : [];
+
+  const dueTasks = dueEligibleTasks
+    .flatMap((t) => {
+      const schedule: TaskSchedule = {
+        recurrence: t.recurrence,
+        weekday: t.weekday,
+        dayOfMonth: t.dayOfMonth,
+        monthOfYear: t.monthOfYear,
+        anchorMonth: t.anchorMonth,
+        specificDate: t.specificDate,
+      };
+      const pKey = periodKeyByTaskId.get(t.id)!;
+      const scheduledToday = isScheduledDay(schedule, dayStartUtc);
+      const periodRows = duePeriodLogs.filter((l) => l.taskId === t.id && l.periodKey === pKey);
+      const dateCompletedRows = taskLogs.filter(
+        (l) => l.taskId === t.id && (l.status === "COMPLETED" || l.minutes > 0)
+      );
+      if (
+        !scheduledToday &&
+        !periodRows.some((l) => l.status === "PENDING" || l.status === "MISSED")
+      ) {
+        return [];
+      }
+      const isDailyOrOneTime = t.recurrence === "DAILY" || t.recurrence === "ONE_TIME";
+      const doneForDate =
+        dateCompletedRows.length > 0 ||
+        (!isDailyOrOneTime && periodRows.some((l) => l.status === "COMPLETED"));
+      const loggedMinutes =
+        dateCompletedRows.length > 0
+          ? dateCompletedRows.reduce((s, l) => s + l.minutes, 0)
+          : !isDailyOrOneTime
+            ? periodRows
+                .filter((l) => l.status === "COMPLETED")
+                .reduce((s, l) => s + l.minutes, 0)
+            : 0;
+      const hasMissed = periodRows.some((l) => l.status === "MISSED");
+      const status: "DONE" | "MISSED" | "PENDING" = doneForDate
+        ? "DONE"
+        : hasMissed
+          ? "MISSED"
+          : "PENDING";
+      return [
+        {
+          id: t.id,
+          title: t.title,
+          parentTaskTitle: t.parentTask?.title ?? null,
+          recurrence: t.recurrence,
+          recurrenceLabel: recurrenceLabel(t.recurrence),
+          isEvent: Boolean(t.isEvent),
+          excludeFromWorkHours: Boolean(t.excludeFromWorkHours),
+          doneForDate,
+          loggedMinutes,
+          status,
+        },
+      ];
+    })
+    .sort((a, b) => {
+      if (a.doneForDate !== b.doneForDate) return a.doneForDate ? 1 : -1;
+      if (a.isEvent !== b.isEvent) return a.isEvent ? 1 : -1;
+      if (a.status === "MISSED" && b.status !== "MISSED") return -1;
+      if (b.status === "MISSED" && a.status !== "MISSED") return 1;
+      return a.title.localeCompare(b.title);
+    });
+
   return NextResponse.json({
     date,
     entries,
@@ -316,6 +419,7 @@ export async function GET(request: NextRequest) {
       taskMinutes,
       count: entries.length,
     },
+    dueTasks,
     requests: assignedRequests.map((r) => ({
       id: r.id,
       number: r.number,
@@ -766,6 +870,8 @@ export async function PATCH(request: NextRequest) {
 
   const source = body.source === "REQUEST" ? "REQUEST" : body.source === "TASK" ? "TASK" : null;
   const id = typeof body.id === "string" ? body.id.trim() : "";
+  const requestedTargetId =
+    typeof body.targetId === "string" && body.targetId.trim() ? body.targetId.trim() : null;
   if (!source || !id) {
     return NextResponse.json({ error: "invalid_input" }, { status: 400 });
   }
@@ -817,9 +923,43 @@ export async function PATCH(request: NextRequest) {
   };
 
   if (source === "REQUEST") {
-    const existing = await prisma.workLog.findUnique({ where: { id } });
+    const existing = await prisma.workLog.findUnique({
+      where: { id },
+      include: { request: { select: { id: true, number: true, title: true, totalWorkMinutes: true } } },
+    });
     if (!existing) return NextResponse.json({ error: "not_found" }, { status: 404 });
     if (existing.pocId !== me.id) return NextResponse.json({ error: "forbidden" }, { status: 403 });
+
+    let nextRequestId = existing.requestId;
+    let movedFromReq: { id: string; number: number; title: string; totalWorkMinutes: number } | null = null;
+    let targetReq: { id: string; number: number; title: string; totalWorkMinutes: number } | null = null;
+
+    if (requestedTargetId && requestedTargetId !== existing.requestId) {
+      const candidate = await prisma.request.findUnique({
+        where: { id: requestedTargetId },
+        select: {
+          id: true,
+          number: true,
+          title: true,
+          assignedPocId: true,
+          totalWorkMinutes: true,
+          workers: { select: { userId: true } },
+        },
+      });
+      if (!candidate) return NextResponse.json({ error: "request_not_found" }, { status: 404 });
+      const canAccess =
+        candidate.assignedPocId === me.id ||
+        candidate.workers.some((w) => w.userId === me.id);
+      if (!canAccess) return NextResponse.json({ error: "forbidden_target_request" }, { status: 403 });
+      nextRequestId = candidate.id;
+      movedFromReq = existing.request;
+      targetReq = {
+        id: candidate.id,
+        number: candidate.number,
+        title: candidate.title,
+        totalWorkMinutes: candidate.totalWorkMinutes,
+      };
+    }
 
     const date =
       typeof body.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.date)
@@ -856,6 +996,7 @@ export async function PATCH(request: NextRequest) {
     await prisma.workLog.update({
       where: { id },
       data: {
+        requestId: nextRequestId,
         startedAt,
         endedAt,
         minutes: actualMinutes,
@@ -880,29 +1021,52 @@ export async function PATCH(request: NextRequest) {
       }
     }
 
-    const delta = actualMinutes - existing.minutes;
-    if (delta !== 0) {
-      const req = await prisma.request.findUnique({
-        where: { id: existing.requestId },
-        select: { totalWorkMinutes: true },
+    if (movedFromReq && targetReq) {
+      await prisma.request.update({
+        where: { id: movedFromReq.id },
+        data: { totalWorkMinutes: Math.max(0, movedFromReq.totalWorkMinutes - existing.minutes) },
       });
-      if (req) {
+      await prisma.request.update({
+        where: { id: targetReq.id },
+        data: { totalWorkMinutes: Math.max(0, targetReq.totalWorkMinutes + actualMinutes) },
+      });
+      await prisma.requestEvent.create({
+        data: {
+          requestId: movedFromReq.id,
+          userId: me.id,
+          type: "STOPPED",
+          message: `${me.name} moved work log (${existing.minutes} min) to ${fmtRequestNumber(targetReq.number)} — ${targetReq.title}`,
+          minutesWorked: 0,
+        },
+      });
+      await prisma.requestEvent.create({
+        data: {
+          requestId: targetReq.id,
+          userId: me.id,
+          type: "STOPPED",
+          message: `${me.name} moved work log from ${fmtRequestNumber(movedFromReq.number)} (${existing.minutes} → ${actualMinutes} min)${note ? ` — ${note}` : ""}`,
+          minutesWorked: actualMinutes,
+        },
+      });
+    } else {
+      const delta = actualMinutes - existing.minutes;
+      if (delta !== 0) {
         await prisma.request.update({
           where: { id: existing.requestId },
-          data: { totalWorkMinutes: Math.max(0, req.totalWorkMinutes + delta) },
+          data: { totalWorkMinutes: Math.max(0, existing.request.totalWorkMinutes + delta) },
         });
       }
-    }
 
-    await prisma.requestEvent.create({
-      data: {
-        requestId: existing.requestId,
-        userId: me.id,
-        type: "STOPPED",
-        message: `${me.name} updated work log (${existing.minutes} → ${actualMinutes} min)${note ? ` — ${note}` : ""}`,
-        minutesWorked: actualMinutes,
-      },
-    });
+      await prisma.requestEvent.create({
+        data: {
+          requestId: existing.requestId,
+          userId: me.id,
+          type: "STOPPED",
+          message: `${me.name} updated work log (${existing.minutes} → ${actualMinutes} min)${note ? ` — ${note}` : ""}`,
+          minutesWorked: actualMinutes,
+        },
+      });
+    }
 
     return NextResponse.json({ ok: true });
   }
@@ -917,6 +1081,11 @@ export async function PATCH(request: NextRequest) {
           title: true,
           userId: true,
           recurrence: true,
+          weekday: true,
+          dayOfMonth: true,
+          monthOfYear: true,
+          anchorMonth: true,
+          specificDate: true,
           active: true,
           excludeFromWorkHours: true,
           isEvent: true,
@@ -927,9 +1096,74 @@ export async function PATCH(request: NextRequest) {
   if (!existing) return NextResponse.json({ error: "not_found" }, { status: 404 });
   if (existing.userId !== me.id) return NextResponse.json({ error: "forbidden" }, { status: 403 });
 
-  const isEventTask = Boolean(existing.task.isEvent);
+  let nextLogDate = existing.logDate;
+  if (typeof body.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.date)) {
+    nextLogDate = istDateFromString(body.date) ?? existing.logDate;
+  }
+
+  let effectiveTask = existing.task;
+  let nextTaskId = existing.taskId;
+  let nextPeriodKey = existing.periodKey;
+  let movedFromTitle: string | null = null;
+
+  if (requestedTargetId && requestedTargetId !== existing.taskId) {
+    const targetTask = await prisma.recurringTask.findUnique({
+      where: { id: requestedTargetId },
+      include: { assignees: { select: { userId: true } } },
+    });
+    if (!targetTask) return NextResponse.json({ error: "task_not_found" }, { status: 404 });
+    if (!canLogOnTask(targetTask, me)) {
+      return NextResponse.json({ error: "forbidden_target_task" }, { status: 403 });
+    }
+
+    const refDate = nextLogDate ?? new Date();
+    const dateKeyForTarget =
+      typeof body.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.date)
+        ? body.date
+        : istDateKey(refDate);
+
+    if (targetTask.recurrence === "OPEN" || targetTask.recurrence === "ONE_TIME") {
+      nextPeriodKey = `${dateKeyForTarget}#${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+    } else {
+      const canonicalKey = periodKeyFor(
+        {
+          recurrence: targetTask.recurrence,
+          weekday: targetTask.weekday,
+          dayOfMonth: targetTask.dayOfMonth,
+          monthOfYear: targetTask.monthOfYear,
+          anchorMonth: targetTask.anchorMonth,
+          specificDate: targetTask.specificDate,
+        },
+        refDate
+      );
+      const conflict = await prisma.recurringTaskLog.findUnique({
+        where: {
+          taskId_periodKey_userId: {
+            taskId: targetTask.id,
+            periodKey: canonicalKey,
+            userId: existing.userId,
+          },
+        },
+        select: { id: true, status: true, minutes: true },
+      });
+      if (!conflict) {
+        nextPeriodKey = canonicalKey;
+      } else if (conflict.status !== "COMPLETED" && conflict.minutes === 0) {
+        await prisma.recurringTaskLog.delete({ where: { id: conflict.id } });
+        nextPeriodKey = canonicalKey;
+      } else {
+        nextPeriodKey = `${dateKeyForTarget}#${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+      }
+    }
+
+    effectiveTask = targetTask;
+    nextTaskId = targetTask.id;
+    movedFromTitle = existing.task.title;
+  }
+
+  const isEventTask = Boolean(effectiveTask.isEvent);
   const actualMinutes = isEventTask ? 0 : clampInt(body.actualMinutes ?? existing.minutes, 0, 1440);
-  if (actualMinutes === null || (!isEventTask && !existing.task.excludeFromWorkHours && actualMinutes < 1)) {
+  if (actualMinutes === null || (!isEventTask && !effectiveTask.excludeFromWorkHours && actualMinutes < 1)) {
     return NextResponse.json({ error: "actual_minutes_required" }, { status: 400 });
   }
   const taskStartMin = startMin;
@@ -952,14 +1186,11 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ error: "invalid_breakdown", detail: resolved.error }, { status: 400 });
   }
 
-  let nextLogDate = existing.logDate;
-  if (typeof body.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.date)) {
-    nextLogDate = istDateFromString(body.date) ?? existing.logDate;
-  }
-
   await prisma.recurringTaskLog.update({
     where: { id },
     data: {
+      taskId: nextTaskId,
+      periodKey: nextPeriodKey,
       status: "COMPLETED",
       minutes: actualMinutes,
       startMin: taskStartMin,
@@ -985,34 +1216,57 @@ export async function PATCH(request: NextRequest) {
     }
   }
 
-  await logTaskEvent({
-    taskId: existing.taskId,
-    logId: existing.id,
-    userId: me.id,
-    periodKey: existing.periodKey,
-    type: "UPDATED",
-    message: `Updated effort (${existing.minutes} → ${actualMinutes} min)${note ? ` — ${note}` : ""}`,
-    minutes: actualMinutes,
-    status: "COMPLETED",
-  });
+  if (movedFromTitle) {
+    await logTaskEvent({
+      taskId: existing.taskId,
+      logId: existing.id,
+      userId: me.id,
+      periodKey: existing.periodKey,
+      type: "UPDATED",
+      message: `Moved effort (${existing.minutes} min) to "${effectiveTask.title}"`,
+      minutes: existing.minutes,
+      status: "COMPLETED",
+    });
+    await logTaskEvent({
+      taskId: nextTaskId,
+      logId: existing.id,
+      userId: me.id,
+      periodKey: nextPeriodKey,
+      type: "UPDATED",
+      message: `Moved effort from "${movedFromTitle}" (${existing.minutes} → ${actualMinutes} min)${note ? ` — ${note}` : ""}`,
+      minutes: actualMinutes,
+      status: "COMPLETED",
+    });
+  } else {
+    await logTaskEvent({
+      taskId: existing.taskId,
+      logId: existing.id,
+      userId: me.id,
+      periodKey: existing.periodKey,
+      type: "UPDATED",
+      message: `Updated effort (${existing.minutes} → ${actualMinutes} min)${note ? ` — ${note}` : ""}`,
+      minutes: actualMinutes,
+      status: "COMPLETED",
+    });
+  }
 
   const closeTask = asBool(body.closeTask, false);
   let taskClosed = false;
   if (
     closeTask &&
-    (existing.task.recurrence === "OPEN" || existing.task.recurrence === "ONE_TIME") &&
-    (existing.task.userId === me.id || me.role === "ADMIN") &&
-    existing.task.active
+    (effectiveTask.recurrence === "OPEN" || effectiveTask.recurrence === "ONE_TIME") &&
+    (effectiveTask.userId === me.id || me.role === "ADMIN") &&
+    effectiveTask.active
   ) {
     await prisma.recurringTask.update({
-      where: { id: existing.taskId },
+      where: { id: nextTaskId },
       data: { active: false },
     });
     await logTaskEvent({
-      taskId: existing.taskId,
+      taskId: nextTaskId,
       userId: me.id,
       type: "TASK_UPDATED",
-      message: `Closed task "${existing.task.title}" after updating effort`,
+      message: `Closed task "${effectiveTask.title}" after updating effort`,
     });
     taskClosed = true;
   }
