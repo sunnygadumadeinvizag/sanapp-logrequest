@@ -64,6 +64,10 @@ type Task = {
   reminderEnabled: boolean;
   reminderTime?: string | null;
   excludeFromWorkHours?: boolean;
+  isEvent?: boolean;
+  createdByUserId?: string | null;
+  createdByUser?: Participant | null;
+  isTransferredTask?: boolean;
   active: boolean;
   parentTaskId?: string | null;
   parentTask?: { id: string; title: string } | null;
@@ -177,6 +181,7 @@ export function TasksClient({
   const [editReminder, setEditReminder] = useState(true);
   const [editReminderTime, setEditReminderTime] = useState("09:00");
   const [editExcludeFromWorkHours, setEditExcludeFromWorkHours] = useState(false);
+  const [editIsEvent, setEditIsEvent] = useState(false);
   const [editParentTaskId, setEditParentTaskId] = useState("");
   const [editAssignees, setEditAssignees] = useState<string[]>([]);
   const [editViewers, setEditViewers] = useState<string[]>([]);
@@ -312,7 +317,8 @@ export function TasksClient({
           specificDate: editSpecificDate || "",
           reminderEnabled: editReminder,
           reminderTime: editReminder ? editReminderTime : null,
-          excludeFromWorkHours: editExcludeFromWorkHours,
+          excludeFromWorkHours: editIsEvent || editExcludeFromWorkHours,
+          isEvent: editIsEvent,
           parentTaskId: editParentTaskId || null,
           assigneeIds: editAssignees,
           viewerIds: editViewers,
@@ -362,6 +368,7 @@ export function TasksClient({
     setEditReminder(t.reminderEnabled);
     setEditReminderTime(t.reminderTime ?? "09:00");
     setEditExcludeFromWorkHours(Boolean(t.excludeFromWorkHours));
+    setEditIsEvent(Boolean(t.isEvent));
     setEditParentTaskId(t.parentTaskId ?? "");
     setEditAssignees(t.assignees.map((a) => a.id));
     setEditViewers((t.viewers ?? []).map((v) => v.id));
@@ -413,6 +420,8 @@ export function TasksClient({
       !((t.recurrence === "OPEN" || t.recurrence === "ONE_TIME") && !t.specificDate)
     )
       return false;
+    if (filterKind === "EVENTS" && !t.isEvent) return false;
+    if (filterKind === "TRANSFERRED" && !t.isTransferredTask) return false;
 
     const q = searchQuery.trim().toLowerCase();
     if (!q) return true;
@@ -502,7 +511,17 @@ export function TasksClient({
                   {childSubs.length} sub-task{childSubs.length === 1 ? "" : "s"}
                 </Badge>
               )}
-              {t.excludeFromWorkHours && (
+              {t.isEvent && (
+                <Badge variant="secondary" className="border-violet-200 bg-violet-50 text-violet-800 dark:border-violet-800 dark:bg-violet-950/50 dark:text-violet-200">
+                  Event
+                </Badge>
+              )}
+              {t.isTransferredTask && (
+                <Badge variant="secondary" className="border-blue-200 bg-blue-50 text-blue-800 text-[10px] dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-200">
+                  Transferred{t.createdByUser ? ` · ${t.createdByUser.name}` : ""}
+                </Badge>
+              )}
+              {t.excludeFromWorkHours && !t.isEvent && (
                 <Badge variant="secondary" className="border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
                   Non-work / Break
                 </Badge>
@@ -869,6 +888,8 @@ export function TasksClient({
                 { value: "OTHER_RECURRING", label: "Recurring — Quarterly / Half-yearly / Yearly" },
                 { value: "DUE_DATE", label: "All Due Date Tasks" },
                 { value: "OPEN_NO_DUE", label: "Open / User Story & No Due Date" },
+                { value: "EVENTS", label: "Events (Leave, Entry/Exit)" },
+                { value: "TRANSFERRED", label: "Transferred Tasks" },
               ]}
               placeholder="Filter tasks..."
               searchPlaceholder="Search filter..."
@@ -1336,10 +1357,25 @@ export function TasksClient({
                   ))}
               </div>
             </div>
-            <div className="rounded-lg border p-3">
+            <div className="space-y-3 rounded-lg border p-3">
+              <label className="flex cursor-pointer items-start gap-2 text-sm font-medium">
+                <Checkbox
+                  checked={editIsEvent}
+                  onCheckedChange={(v) => {
+                    const next = v === true;
+                    setEditIsEvent(next);
+                    if (next) setEditExcludeFromWorkHours(true);
+                  }}
+                  className="mt-0.5"
+                />
+                <span>
+                  Mark as Event (no duration — e.g. Leave, Office Entry/Exit)
+                </span>
+              </label>
               <label className="flex cursor-pointer items-center gap-2 text-sm font-medium">
                 <Checkbox
-                  checked={editExcludeFromWorkHours}
+                  checked={editIsEvent || editExcludeFromWorkHours}
+                  disabled={editIsEvent}
                   onCheckedChange={(v) => setEditExcludeFromWorkHours(v === true)}
                 />
                 Non-work / Break task (exclude from work hours — e.g. Lunch, Breakfast)

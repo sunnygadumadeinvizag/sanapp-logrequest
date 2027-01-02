@@ -87,6 +87,12 @@ function serialize(t: any, meId: string, supervisedSet: Set<string>) {
     reminderEnabled: t.reminderEnabled,
     reminderTime: reminderTimeOf(t),
     excludeFromWorkHours: Boolean(t.excludeFromWorkHours),
+    isEvent: Boolean(t.isEvent),
+    createdByUserId: t.createdByUserId ?? null,
+    createdByUser: t.createdByUser
+      ? { id: t.createdByUser.id, username: t.createdByUser.username, name: t.createdByUser.name }
+      : null,
+    isTransferredTask: Boolean(t.createdByUserId && t.createdByUserId !== t.userId),
     active: t.active,
     parentTaskId: t.parentTaskId ?? null,
     parentTask: t.parentTask ? { id: t.parentTask.id, title: t.parentTask.title } : null,
@@ -158,6 +164,7 @@ export async function GET() {
     orderBy: { createdAt: "desc" },
     include: {
       user: { select: { id: true, username: true, name: true } },
+      createdByUser: { select: { id: true, username: true, name: true } },
       parentTask: { select: { id: true, title: true } },
       assignees: { include: { user: { select: { id: true, username: true, name: true } } } },
       viewers: { include: { user: { select: { id: true, username: true, name: true } } } },
@@ -365,9 +372,12 @@ export async function POST(request: NextRequest) {
       ? assignees.map((a) => a.userId)
       : [taskOwnerId];
 
+  const isEvent = body.isEvent === true;
+
   const task = await prisma.recurringTask.create({
     data: {
       userId: taskOwnerId,
+      createdByUserId: me.id,
       title,
       description,
       recurrence,
@@ -378,7 +388,8 @@ export async function POST(request: NextRequest) {
       specificDate,
       reminderEnabled: body.reminderEnabled !== false,
       reminderTime,
-      excludeFromWorkHours: body.excludeFromWorkHours === true,
+      excludeFromWorkHours: isEvent || body.excludeFromWorkHours === true,
+      isEvent,
       parentTaskId,
       assignees: { create: assignees },
       viewers: { create: viewers },
@@ -393,6 +404,7 @@ export async function POST(request: NextRequest) {
     },
     include: {
       user: { select: { id: true, username: true, name: true } },
+      createdByUser: { select: { id: true, username: true, name: true } },
       parentTask: { select: { id: true, title: true } },
       assignees: { include: { user: { select: { id: true, username: true, name: true } } } },
       viewers: { include: { user: { select: { id: true, username: true, name: true } } } },

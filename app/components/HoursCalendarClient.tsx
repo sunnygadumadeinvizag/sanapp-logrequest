@@ -45,6 +45,12 @@ type HoursEntry = {
   startMin?: number | null;
   endMin?: number | null;
   parentTaskTitle?: string | null;
+  isEvent?: boolean;
+  loggedByUserId?: string | null;
+  loggedByName?: string | null;
+  isViewerAdded?: boolean;
+  isTransferredTask?: boolean;
+  createdByName?: string | null;
   effortBreakdown?: EffortBreakdown;
 };
 
@@ -52,6 +58,8 @@ type AvailableTask = {
   id: string;
   title: string;
   excludeFromWorkHours: boolean;
+  isEvent?: boolean;
+  isTransferred?: boolean;
   parentTaskId?: string | null;
   parentTaskTitle?: string | null;
 };
@@ -141,6 +149,9 @@ export function HoursCalendarClient({
   const [dayType, setDayType] = useState("");
   const [location, setLocation] = useState("");
   const [timing, setTiming] = useState("");
+  const [entryKind, setEntryKind] = useState<"ALL" | "WORK" | "EVENTS">("ALL");
+  const [addedBy, setAddedBy] = useState<"ALL" | "SELF" | "VIEWER">("ALL");
+  const [taskSource, setTaskSource] = useState<"ALL" | "OWN" | "TRANSFERRED">("ALL");
   const [excludeNonWork, setExcludeNonWork] = useState(true);
 
   const load = useCallback(async () => {
@@ -153,6 +164,9 @@ export function HoursCalendarClient({
       if (dayType) qs.set("dayType", dayType);
       if (location) qs.set("location", location);
       if (timing) qs.set("timing", timing);
+      if (entryKind !== "ALL") qs.set("entryKind", entryKind);
+      if (addedBy !== "ALL") qs.set("addedBy", addedBy);
+      if (taskSource !== "ALL") qs.set("taskSource", taskSource);
       const res = await fetch(apiPath(`/api/hours/calendar?${qs}`), { cache: "no-store" });
       if (!res.ok) {
         const d = await res.json().catch(() => ({}));
@@ -166,7 +180,7 @@ export function HoursCalendarClient({
     } finally {
       setLoading(false);
     }
-  }, [month, userId, excludeNonWork, selectedTaskIds, dayType, location, timing]);
+  }, [month, userId, excludeNonWork, selectedTaskIds, dayType, location, timing, entryKind, addedBy, taskSource]);
 
   useEffect(() => {
     load();
@@ -326,6 +340,51 @@ export function HoursCalendarClient({
             className="h-9 text-xs"
           />
         </div>
+        <div className="w-56 space-y-1">
+          <Label className="text-[11px]">Show</Label>
+          <SearchableSelect
+            value={entryKind}
+            onValueChange={(v) => setEntryKind((v || "ALL") as "ALL" | "WORK" | "EVENTS")}
+            options={[
+              { value: "ALL", label: "Work & Events" },
+              { value: "WORK", label: "Work Efforts Only" },
+              { value: "EVENTS", label: "Events Only (Leave, Entry/Exit)" },
+            ]}
+            placeholder="Work & Events"
+            searchPlaceholder="Search..."
+            className="h-9 text-xs"
+          />
+        </div>
+        <div className="w-52 space-y-1">
+          <Label className="text-[11px]">Added By</Label>
+          <SearchableSelect
+            value={addedBy}
+            onValueChange={(v) => setAddedBy((v || "ALL") as "ALL" | "SELF" | "VIEWER")}
+            options={[
+              { value: "ALL", label: "Both — User & Viewer" },
+              { value: "SELF", label: "Added by User only" },
+              { value: "VIEWER", label: "Added by Viewer only" },
+            ]}
+            placeholder="Both — User & Viewer"
+            searchPlaceholder="Search..."
+            className="h-9 text-xs"
+          />
+        </div>
+        <div className="w-48 space-y-1">
+          <Label className="text-[11px]">Task Source</Label>
+          <SearchableSelect
+            value={taskSource}
+            onValueChange={(v) => setTaskSource((v || "ALL") as "ALL" | "OWN" | "TRANSFERRED")}
+            options={[
+              { value: "ALL", label: "All Tasks" },
+              { value: "OWN", label: "Own Tasks" },
+              { value: "TRANSFERRED", label: "Transferred Tasks" },
+            ]}
+            placeholder="All Tasks"
+            searchPlaceholder="Search..."
+            className="h-9 text-xs"
+          />
+        </div>
         {data?.availableTasks && data.availableTasks.length > 0 && (
           <div className="w-64 space-y-1">
             <Label className="text-[11px]">Filter by task(s)</Label>
@@ -387,6 +446,9 @@ export function HoursCalendarClient({
           dayType={dayType}
           location={location}
           timing={timing}
+          entryKind={entryKind}
+          addedBy={addedBy}
+          taskSource={taskSource}
           excludeNonWork={excludeNonWork}
           onSelectDay={(d) => setSelected(d)}
         />
@@ -427,6 +489,9 @@ export function HoursCalendarClient({
             <span className="inline-flex items-center gap-1">
               <span className="inline-block h-2.5 w-2.5 rounded-sm bg-emerald-600/70" /> Task
             </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="inline-block h-2.5 w-2.5 rounded-sm bg-violet-500/70" /> Event
+            </span>
           </span>
         </div>
 
@@ -449,23 +514,26 @@ export function HoursCalendarClient({
                   const dayNum = Number(day.date.slice(8, 10));
                   const isToday = day.date === today;
                   const has = day.totalMinutes > 0;
-                  const dayDuration = day.entries.reduce(
-                    (s, e) => s + (e.durationMinutes ?? e.minutes),
-                    0
-                  );
+                  const dayEvents = day.entries.filter((e) => e.isEvent);
+                  const hasAny = has || dayEvents.length > 0;
+                  const dayDuration = day.entries
+                    .filter((e) => !e.isEvent)
+                    .reduce((s, e) => s + (e.durationMinutes ?? e.minutes), 0);
                   return (
                     <button
                       key={day.date}
                       type="button"
                       onClick={() => setSelected(day)}
-                      className={`min-h-[3.5rem] rounded-md border p-1 text-left transition hover:border-primary/60 hover:bg-muted/40 ${
+                      className={`min-h-[4rem] rounded-md border p-1 text-left transition hover:border-primary/60 hover:bg-muted/40 ${
                         has
                           ? day.requestMinutes > 0 && day.taskMinutes > 0
                             ? "border-primary/50 bg-primary/10"
                             : day.taskMinutes > 0
                               ? "border-emerald-600/40 bg-emerald-600/10"
                               : "border-primary/50 bg-primary/10"
-                          : "border-transparent"
+                          : dayEvents.length > 0
+                            ? "border-violet-300 bg-violet-50/60 dark:border-violet-800 dark:bg-violet-950/30"
+                            : "border-transparent"
                       } ${isToday ? "ring-2 ring-primary" : ""}`}
                       aria-label={`${day.date}, ${fmtMin(day.totalMinutes)}`}
                     >
@@ -490,6 +558,24 @@ export function HoursCalendarClient({
                           T {fmtMin(day.taskMinutes)}
                         </span>
                       )}
+                      {dayEvents.slice(0, 2).map((ev) => (
+                        <span
+                          key={ev.id}
+                          className="mt-0.5 block truncate rounded bg-violet-100 px-1 py-0.5 text-[9px] font-medium text-violet-800 dark:bg-violet-900/50 dark:text-violet-200"
+                          title={ev.startMin !== null && ev.startMin !== undefined ? `${ev.title} (${fmtSlotClock(ev.startMin)})` : ev.title}
+                        >
+                          {ev.title}
+                          {ev.startMin !== null && ev.startMin !== undefined
+                            ? ` ${fmtSlotClock(ev.startMin)}`
+                            : ""}
+                        </span>
+                      ))}
+                      {dayEvents.length > 2 && (
+                        <span className="block text-[9px] font-medium text-violet-700 dark:text-violet-300">
+                          +{dayEvents.length - 2} event{dayEvents.length - 2 === 1 ? "" : "s"}
+                        </span>
+                      )}
+                      {!hasAny && null}
                     </button>
                   );
                 })}
@@ -535,9 +621,25 @@ export function HoursCalendarClient({
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <Badge variant={e.source === "REQUEST" ? "outline" : "default"}>
-                              {e.source === "REQUEST" ? "Request" : "Task"}
-                            </Badge>
+                            {e.isEvent ? (
+                              <Badge variant="secondary" className="border-violet-200 bg-violet-50 text-violet-800 dark:border-violet-800 dark:bg-violet-950/50 dark:text-violet-200">
+                                Event
+                              </Badge>
+                            ) : (
+                              <Badge variant={e.source === "REQUEST" ? "outline" : "default"}>
+                                {e.source === "REQUEST" ? "Request" : "Task"}
+                              </Badge>
+                            )}
+                            {e.isViewerAdded && (
+                              <Badge variant="secondary" className="border-amber-200 bg-amber-50 text-amber-800 text-[10px] dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
+                                Added by Viewer{e.loggedByName ? `: ${e.loggedByName}` : ""}
+                              </Badge>
+                            )}
+                            {e.isTransferredTask && (
+                              <Badge variant="secondary" className="border-blue-200 bg-blue-50 text-blue-800 text-[10px] dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-200">
+                                Transferred{e.createdByName ? ` · ${e.createdByName}` : ""}
+                              </Badge>
+                            )}
                             <span className="font-medium">
                               {e.source === "REQUEST" && e.number
                                 ? `REQ-${String(e.number).padStart(4, "0")} — `
@@ -550,7 +652,13 @@ export function HoursCalendarClient({
                           {e.note && (
                             <p className="mt-1 text-xs text-muted-foreground">{e.note}</p>
                           )}
-                          {(e.startMin !== null && e.startMin !== undefined && e.endMin !== null && e.endMin !== undefined) ? (
+                          {e.isEvent ? (
+                            <p className="mt-0.5 text-[11px] text-violet-700 dark:text-violet-300">
+                              {e.startMin !== null && e.startMin !== undefined
+                                ? `Event time: ${fmtSlotClock(e.startMin)}`
+                                : "All-day event"}
+                            </p>
+                          ) : (e.startMin !== null && e.startMin !== undefined && e.endMin !== null && e.endMin !== undefined) ? (
                             <p className="mt-0.5 text-[11px] text-muted-foreground">
                               Window: {fmtSlotClock(e.startMin)}–{fmtSlotClock(e.endMin)} · Duration {fmtMin(slotDur)}
                             </p>
@@ -584,8 +692,18 @@ export function HoursCalendarClient({
                           )}
                         </div>
                         <div className="shrink-0 text-right">
-                          <span className="block text-sm font-semibold">{fmtMin(e.minutes)}</span>
-                          <span className="block text-[10px] text-muted-foreground">effort</span>
+                          {e.isEvent ? (
+                            <span className="block text-xs font-medium text-violet-700 dark:text-violet-300">
+                              {e.startMin !== null && e.startMin !== undefined
+                                ? fmtSlotClock(e.startMin)
+                                : "All day"}
+                            </span>
+                          ) : (
+                            <>
+                              <span className="block text-sm font-semibold">{fmtMin(e.minutes)}</span>
+                              <span className="block text-[10px] text-muted-foreground">effort</span>
+                            </>
+                          )}
                         </div>
                       </div>
                       <div className="mt-1.5">

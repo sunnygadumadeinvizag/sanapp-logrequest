@@ -194,6 +194,7 @@ export async function POST(request: NextRequest, ctx: RouteCtx) {
           data: {
             taskId: task.id,
             userId: logUserId,
+            loggedByUserId: me.id,
             periodKey: key,
             status: "PENDING",
             minutes: 0,
@@ -231,6 +232,7 @@ export async function POST(request: NextRequest, ctx: RouteCtx) {
     },
     update: {
       status,
+      loggedByUserId: me.id,
       minutes: status === "COMPLETED" ? minutes : 0,
       note,
       logDate: finishing ? targetDate : null,
@@ -245,6 +247,7 @@ export async function POST(request: NextRequest, ctx: RouteCtx) {
     create: {
       taskId: task.id,
       userId: logUserId,
+      loggedByUserId: me.id,
       periodKey: key,
       status,
       minutes: status === "COMPLETED" ? minutes : 0,

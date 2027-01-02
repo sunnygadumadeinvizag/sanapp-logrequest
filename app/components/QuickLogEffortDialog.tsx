@@ -33,6 +33,7 @@ export type QuickLogEffortTask = {
   title: string;
   recurrence: string;
   excludeFromWorkHours?: boolean;
+  isEvent?: boolean;
   active?: boolean;
   isCreator?: boolean;
 };
@@ -116,6 +117,7 @@ export function QuickLogEffortDialog({
   const [formDate, setFormDate] = useState(todayIST());
   const [startMin, setStartMin] = useState(9 * 60);
   const [endMin, setEndMin] = useState(10 * 60);
+  const [eventTimeStr, setEventTimeStr] = useState("");
   const [actualHours, setActualHours] = useState("1");
   const [actualMins, setActualMins] = useState("0");
   const [breakdown, setBreakdown] = useState<EffortBreakdown>(() =>
@@ -138,6 +140,7 @@ export function QuickLogEffortDialog({
     setFormDate(todayIST());
     setStartMin(slot.startMin);
     setEndMin(slot.endMin);
+    setEventTimeStr("");
     if (isNonWork) {
       setActualHours("0");
       setActualMins("0");
@@ -174,10 +177,13 @@ export function QuickLogEffortDialog({
     [userOptions, selectedViewerIds]
   );
 
+  const isEventTask = Boolean(task?.isEvent);
   const slotSpan = Math.max(15, endMin - startMin);
-  const totalActual = Math.max(0, (Number(actualHours) || 0) * 60 + (Number(actualMins) || 0));
+  const totalActual = isEventTask
+    ? 0
+    : Math.max(0, (Number(actualHours) || 0) * 60 + (Number(actualMins) || 0));
   const isNonWorkSelected = Boolean(task?.excludeFromWorkHours);
-  const effortExceedsSlot = totalActual > slotSpan;
+  const effortExceedsSlot = !isEventTask && totalActual > slotSpan;
   const canCloseSelectedTask = Boolean(
     task &&
       !onBehalfOf &&
@@ -256,28 +262,33 @@ export function QuickLogEffortDialog({
     if (!task) return;
     setFormErr(null);
 
-    if (endMin <= startMin) {
-      setFormErr("End time must be after start time.");
-      return;
-    }
-    if (totalActual > slotSpan) {
-      setFormErr(
-        `Actual effort (${fmtDuration(totalActual)}) cannot exceed the selected time window (${fmtDuration(slotSpan)}).`
-      );
-      return;
-    }
-    if (totalActual < 1 && !isNonWorkSelected) {
-      setFormErr("Enter at least 1 minute of actual effort.");
-      return;
-    }
-    if (totalActual > 0) {
-      const breakdownError = validateEffortBreakdown(breakdown, totalActual);
-      if (breakdownError) {
-        setFormErr(breakdownError);
+    if (!isEventTask) {
+      if (endMin <= startMin) {
+        setFormErr("End time must be after start time.");
         return;
+      }
+      if (totalActual > slotSpan) {
+        setFormErr(
+          `Actual effort (${fmtDuration(totalActual)}) cannot exceed the selected time window (${fmtDuration(slotSpan)}).`
+        );
+        return;
+      }
+      if (totalActual < 1 && !isNonWorkSelected) {
+        setFormErr("Enter at least 1 minute of actual effort.");
+        return;
+      }
+      if (totalActual > 0) {
+        const breakdownError = validateEffortBreakdown(breakdown, totalActual);
+        if (breakdownError) {
+          setFormErr(breakdownError);
+          return;
+        }
       }
     }
 
+    const eventMin = isEventTask && eventTimeStr !== "" ? Number(eventTimeStr) : null;
+    const submitStartMin = isEventTask ? eventMin : startMin;
+    const submitEndMin = isEventTask ? eventMin : endMin;
     const derived = legacyFlagsFromBreakdown(breakdown);
     setSaving(true);
     try {
@@ -287,15 +298,16 @@ export function QuickLogEffortDialog({
         fd.set("source", "TASK");
         fd.set("targetId", task.id);
         fd.set("date", formDate);
-        fd.set("startMin", String(startMin));
-        fd.set("endMin", String(endMin));
+        if (isEventTask) fd.set("isEvent", "true");
+        if (submitStartMin !== null) fd.set("startMin", String(submitStartMin));
+        if (submitEndMin !== null) fd.set("endMin", String(submitEndMin));
         fd.set("actualMinutes", String(totalActual));
         fd.set("note", note);
         fd.set("onLeave", String(derived.onLeave));
         fd.set("beyondHoursOffice", String(derived.beyondHoursOffice));
         fd.set("beyondHoursHome", String(derived.beyondHoursHome));
         fd.set("onHoliday", String(derived.onHoliday));
-        fd.set("effortBreakdown", JSON.stringify(breakdown));
+        if (!isEventTask) fd.set("effortBreakdown", JSON.stringify(breakdown));
         if (requestedByUserId) fd.set("requestedByUserId", requestedByUserId);
         if (onBehalfOf?.id) fd.set("onBehalfOfUserId", onBehalfOf.id);
         if (selectedViewerIds.length > 0) fd.set("viewerIds", JSON.stringify(selectedViewerIds));
@@ -310,15 +322,16 @@ export function QuickLogEffortDialog({
             source: "TASK",
             targetId: task.id,
             date: formDate,
-            startMin,
-            endMin,
+            isEvent: isEventTask,
+            startMin: submitStartMin,
+            endMin: submitEndMin,
             actualMinutes: totalActual,
             note,
             onLeave: derived.onLeave,
             beyondHoursOffice: derived.beyondHoursOffice,
             beyondHoursHome: derived.beyondHoursHome,
             onHoliday: derived.onHoliday,
-            effortBreakdown: breakdown,
+            effortBreakdown: isEventTask ? undefined : breakdown,
             requestedByUserId: requestedByUserId || null,
             onBehalfOfUserId: onBehalfOf?.id ?? null,
             viewerIds: selectedViewerIds,
@@ -357,10 +370,13 @@ export function QuickLogEffortDialog({
       <DialogContent className="w-[calc(100vw-2rem)] sm:max-w-3xl max-h-[92vh] overflow-y-auto overflow-x-hidden">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <ListTodo className="h-5 w-5 text-emerald-600" /> Log Effort
+            <ListTodo className={`h-5 w-5 ${isEventTask ? "text-violet-600" : "text-emerald-600"}`} />
+            {isEventTask ? "Log Event" : "Log Effort"}
           </DialogTitle>
           <DialogDescription>
-            Set the time window (duration) and actual effort spent. Effort cannot exceed the selected duration.
+            {isEventTask
+              ? "Record this event with a date and optional single clock time — no duration required."
+              : "Set the time window (duration) and actual effort spent. Effort cannot exceed the selected duration."}
           </DialogDescription>
         </DialogHeader>
 
@@ -379,14 +395,45 @@ export function QuickLogEffortDialog({
             )}
 
             {/* Selected task pill */}
-            <div className="rounded-md border border-l-4 border-l-emerald-500 bg-muted/20 p-2.5 text-sm">
+            <div
+              className={`rounded-md border border-l-4 bg-muted/20 p-2.5 text-sm ${
+                isEventTask ? "border-l-violet-500" : "border-l-emerald-500"
+              }`}
+            >
               <div className="flex flex-wrap items-center gap-2">
+                {isEventTask && (
+                  <Badge variant="secondary" className="border-violet-200 bg-violet-50 text-violet-800">
+                    Event
+                  </Badge>
+                )}
                 <Badge variant="outline">{REC_LABELS[task.recurrence] ?? task.recurrence}</Badge>
                 <span className="font-medium break-words">{task.title}</span>
               </div>
             </div>
 
-            {/* Side-by-side Duration (Time Window) vs Actual Effort */}
+            {isEventTask ? (
+              <div className="grid min-w-0 gap-3 rounded-lg border border-violet-200/70 bg-violet-50/40 p-3 sm:grid-cols-2 dark:border-violet-900 dark:bg-violet-950/20">
+                <div className="min-w-0 space-y-1.5">
+                  <Label className="text-xs font-semibold">Event Date</Label>
+                  <DatePicker value={formDate} onChange={setFormDate} className="w-full" />
+                </div>
+                <div className="min-w-0 space-y-1.5">
+                  <Label className="text-xs font-semibold">Event Time (optional)</Label>
+                  <SearchableSelect
+                    options={[
+                      { value: "", label: "All day (no specific time)" },
+                      ...TIME_START_OPTIONS,
+                    ]}
+                    value={eventTimeStr}
+                    onValueChange={setEventTimeStr}
+                    placeholder="All day (no specific time)"
+                    searchPlaceholder="Search time..."
+                    className="h-9"
+                  />
+                </div>
+              </div>
+            ) : (
+            /* Side-by-side Duration (Time Window) vs Actual Effort */
             <div className="grid min-w-0 gap-3 rounded-lg border bg-muted/15 p-3 sm:grid-cols-2">
               <div className="min-w-0 space-y-2">
                 <div className="flex items-center justify-between">
@@ -499,6 +546,7 @@ export function QuickLogEffortDialog({
                 )}
               </div>
             </div>
+            )}
 
             {/* Requested By & Viewers */}
             {users.length > 0 && (
@@ -563,7 +611,7 @@ export function QuickLogEffortDialog({
             )}
 
             {/* 3-Level Work Classification */}
-            {isNonWorkSelected && totalActual === 0 ? (
+            {isEventTask ? null : isNonWorkSelected && totalActual === 0 ? (
               <div className="rounded-md border border-dashed bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
                 Actual effort is <strong>0m</strong> — no work-hour split needed.
               </div>
@@ -641,7 +689,7 @@ export function QuickLogEffortDialog({
           </Button>
           <Button type="button" onClick={handleSave} disabled={saving || effortExceedsSlot}>
             {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-            Save Effort
+            {isEventTask ? "Save Event" : "Save Effort"}
           </Button>
         </DialogFooter>
       </DialogContent>

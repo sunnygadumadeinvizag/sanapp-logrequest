@@ -79,6 +79,7 @@ type EffortEntry = {
   onHoliday: boolean;
   effortBreakdown?: EffortBreakdown;
   excludeFromWorkHours?: boolean;
+  isEvent?: boolean;
   taskRecurrence?: string;
   taskIsCreator?: boolean;
   taskActive?: boolean;
@@ -107,6 +108,7 @@ type SelectableTask = {
   recurrence: string;
   recurrenceLabel: string;
   excludeFromWorkHours?: boolean;
+  isEvent?: boolean;
   isCreator?: boolean;
   parentTaskId?: string | null;
   parentTaskTitle?: string | null;
@@ -553,6 +555,9 @@ export function MyTasksCalendarClient() {
 
   const selectedTaskObj =
     source === "TASK" ? data?.tasks.find((t) => t.id === targetId) : undefined;
+  const isEventSelected = editingEntry
+    ? Boolean(editingEntry.isEvent)
+    : Boolean(source === "TASK" && selectedTaskObj?.isEvent);
   const isNonWorkSelected = editingEntry
     ? Boolean(editingEntry.excludeFromWorkHours)
     : Boolean(selectedTaskObj?.excludeFromWorkHours);
@@ -569,7 +574,7 @@ export function MyTasksCalendarClient() {
   const totalActual = (Number(actualHours) || 0) * 60 + (Number(actualMins) || 0);
   const effortExceedsSlot = slotSpan > 0 && totalActual > slotSpan;
   const breakdownError =
-    isNonWorkSelected && totalActual === 0
+    (isNonWorkSelected || isEventSelected) && totalActual === 0
       ? null
       : validateEffortBreakdown(breakdown, totalActual);
 
@@ -633,14 +638,15 @@ export function MyTasksCalendarClient() {
       setFormErr(source === "TASK" ? "Select a task first" : "Select an assigned request first");
       return;
     }
-    if (endMin <= startMin) {
+    if (!isEventSelected && endMin <= startMin) {
       setFormErr("End time must be after start time");
       return;
     }
     if (
-      !Number.isFinite(totalActual) ||
-      (isNonWorkSelected ? totalActual < 0 : totalActual <= 0) ||
-      totalActual > 1440
+      !isEventSelected &&
+      (!Number.isFinite(totalActual) ||
+        (isNonWorkSelected ? totalActual < 0 : totalActual <= 0) ||
+        totalActual > 1440)
     ) {
       setFormErr(
         isNonWorkSelected
@@ -649,7 +655,7 @@ export function MyTasksCalendarClient() {
       );
       return;
     }
-    if (totalActual > slotSpan) {
+    if (!isEventSelected && totalActual > slotSpan) {
       setFormErr(
         `Actual effort (${fmtDuration(totalActual)}) cannot exceed the selected duration (${fmtDuration(slotSpan)})`
       );
@@ -693,9 +699,10 @@ export function MyTasksCalendarClient() {
         fd.set("source", "TASK");
         fd.set("targetId", targetId);
         fd.set("date", formDate);
+        if (isEventSelected) fd.set("isEvent", "true");
         fd.set("startMin", String(startMin));
-        fd.set("endMin", String(endMin));
-        fd.set("actualMinutes", String(totalActual));
+        fd.set("endMin", String(isEventSelected ? startMin : endMin));
+        fd.set("actualMinutes", String(isEventSelected ? 0 : totalActual));
         fd.set("note", note);
         fd.set("onLeave", String(derived.onLeave));
         fd.set("beyondHoursOffice", String(derived.beyondHoursOffice));
@@ -715,9 +722,10 @@ export function MyTasksCalendarClient() {
             source,
             targetId,
             date: formDate,
+            isEvent: isEventSelected,
             startMin,
-            endMin,
-            actualMinutes: totalActual,
+            endMin: isEventSelected ? startMin : endMin,
+            actualMinutes: isEventSelected ? 0 : totalActual,
             note,
             location: source === "REQUEST" ? location : undefined,
             inCampus: source === "REQUEST" ? inCampus : undefined,

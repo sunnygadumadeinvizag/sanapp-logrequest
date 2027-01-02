@@ -19,6 +19,8 @@ type SummaryRow = {
   updatedAt: string;
   latestLoggedAt: string | null;
   active: boolean;
+  isEvent?: boolean;
+  isTransferredTask?: boolean;
   isDueEligible: boolean;
   daysWorked: number;
   daysMissed: number;
@@ -71,6 +73,8 @@ export function TaskMonitorClient() {
         createdAt?: string;
         updatedAt?: string;
         active: boolean;
+        isEvent?: boolean;
+        isTransferredTask?: boolean;
         currentLog?: { status: string } | null;
         logs?: { loggedAt?: string | null }[];
       }[];
@@ -94,6 +98,8 @@ export function TaskMonitorClient() {
             updatedAt: t.updatedAt ?? "",
             latestLoggedAt,
             active: t.active,
+            isEvent: Boolean(t.isEvent),
+            isTransferredTask: Boolean(t.isTransferredTask),
             isDueEligible,
             currentStatus: t.currentLog?.status ?? "PENDING",
           };
@@ -149,6 +155,8 @@ export function TaskMonitorClient() {
         !((r.recurrence === "OPEN" || r.recurrence === "ONE_TIME") && !r.specificDate)
       )
         return false;
+      if (filterKind === "EVENTS" && !r.isEvent) return false;
+      if (filterKind === "TRANSFERRED" && !r.isTransferredTask) return false;
       if (!q) return true;
       return `${r.title} ${r.parentTaskTitle ?? ""} ${r.scheduleText} ${r.recurrence}`
         .toLowerCase()
@@ -240,6 +248,8 @@ export function TaskMonitorClient() {
                 { value: "OTHER_RECURRING", label: "Recurring — Quarterly / Half-yearly / Yearly" },
                 { value: "DUE_DATE", label: "All Due Date Tasks" },
                 { value: "OPEN_NO_DUE", label: "Open / User Story & No Due Date" },
+                { value: "EVENTS", label: "Events (Leave, Entry/Exit)" },
+                { value: "TRANSFERRED", label: "Transferred Tasks" },
               ]}
               placeholder="Filter tasks..."
               searchPlaceholder="Search filter..."

@@ -112,6 +112,7 @@ export default async function TaskDetailPage({ params }: Ctx) {
     reminderEnabled: task.reminderEnabled,
     reminderTime: task.reminderTime,
     excludeFromWorkHours: task.excludeFromWorkHours,
+    isEvent: task.isEvent,
     active: task.active,
     parentTaskId: task.parentTaskId ?? null,
     parentTask: task.parentTask ? { id: task.parentTask.id, title: task.parentTask.title } : null,

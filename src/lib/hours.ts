@@ -21,6 +21,9 @@ export type HoursFilters = {
   dayType?: string | null;
   location?: string | null;
   timing?: string | null;
+  addedBy?: "ALL" | "SELF" | "VIEWER" | null;
+  taskSource?: "ALL" | "OWN" | "TRANSFERRED" | null;
+  entryKind?: "ALL" | "WORK" | "EVENTS" | null;
 };
 
 export type HoursEntry = {
@@ -40,6 +43,12 @@ export type HoursEntry = {
   status?: string | null;
   number?: number | null; // request number when source=REQUEST
   excludeFromWorkHours?: boolean;
+  isEvent?: boolean;
+  loggedByUserId?: string | null;
+  loggedByName?: string | null;
+  isViewerAdded?: boolean;
+  isTransferredTask?: boolean;
+  createdByName?: string | null;
   parentTaskId?: string | null;
   parentTaskTitle?: string | null;
   effortBreakdown?: EffortBreakdown;
@@ -93,6 +102,8 @@ export type PersonHoursSummary = {
     id: string;
     title: string;
     excludeFromWorkHours: boolean;
+    isEvent?: boolean;
+    isTransferred?: boolean;
     parentTaskId?: string | null;
     parentTaskTitle?: string | null;
   }>;
@@ -211,6 +222,10 @@ export async function loadPersonHours(options: {
   const excludeNonWork = filters.excludeNonWork !== false;
   const includeTaskSet = new Set((filters.includeTaskIds ?? []).filter(Boolean));
   const excludeTaskSet = new Set((filters.excludeTaskIds ?? []).filter(Boolean));
+  const addedBy = filters.addedBy ?? "ALL";
+  const taskSource = filters.taskSource ?? "ALL";
+  const entryKind = filters.entryKind ?? "ALL";
+  const hasBreakdownFilter = Boolean(filters.dayType || filters.location || filters.timing);
   const allowedTaskSet =
     filters.allowedTaskIds !== undefined && filters.allowedTaskIds !== null
       ? new Set(filters.allowedTaskIds.filter(Boolean))
@@ -247,7 +262,6 @@ export async function loadPersonHours(options: {
       where: {
         userId,
         status: "COMPLETED",
-        minutes: { gt: 0 },
         OR: [
           { logDate: { gte: fromUtc, lte: toUtc } },
           // Daily/one-time periodKey is YYYY-MM-DD — parse roughly via string compare
@@ -256,11 +270,15 @@ export async function loadPersonHours(options: {
       },
       orderBy: { periodKey: "desc" },
       include: {
+        loggedByUser: { select: { id: true, name: true } },
         task: {
           select: {
             id: true,
             title: true,
             excludeFromWorkHours: true,
+            isEvent: true,
+            createdByUserId: true,
+            createdByUser: { select: { id: true, name: true } },
             parentTaskId: true,
             parentTask: { select: { id: true, title: true } },
           },
@@ -275,6 +293,8 @@ export async function loadPersonHours(options: {
       id: string;
       title: string;
       excludeFromWorkHours: boolean;
+      isEvent?: boolean;
+      isTransferred?: boolean;
       parentTaskId?: string | null;
       parentTaskTitle?: string | null;
     }
@@ -286,6 +306,8 @@ export async function loadPersonHours(options: {
         id: l.taskId,
         title: l.task.title,
         excludeFromWorkHours: l.task.excludeFromWorkHours,
+        isEvent: Boolean(l.task.isEvent),
+        isTransferred: Boolean(l.task.createdByUserId && l.task.createdByUserId !== userId),
         parentTaskId: l.task.parentTaskId ?? null,
         parentTaskTitle: l.task.parentTask?.title ?? null,
       });
@@ -295,7 +317,13 @@ export async function loadPersonHours(options: {
   const entries: HoursEntry[] = [];
   let nonWorkMinutes = 0;
 
-  if (includeTaskSet.size === 0 && allowedTaskSet === null) {
+  if (
+    includeTaskSet.size === 0 &&
+    allowedTaskSet === null &&
+    entryKind !== "EVENTS" &&
+    addedBy !== "VIEWER" &&
+    taskSource !== "TRANSFERRED"
+  ) {
     for (const w of workLogs) {
       const date = workLogDayKey(w.startedAt, w.endedAt);
       if (date < fromKey || date > toKey) continue;
@@ -348,28 +376,44 @@ export async function loadPersonHours(options: {
     ) {
       continue;
     }
+    const isEvent = Boolean(l.task.isEvent);
+    if (!isEvent && l.minutes <= 0) continue;
+    if (entryKind === "WORK" && isEvent) continue;
+    if (entryKind === "EVENTS" && !isEvent) continue;
+    const isViewerAdded = Boolean(l.loggedByUserId && l.loggedByUserId !== userId);
+    if (addedBy === "SELF" && isViewerAdded) continue;
+    if (addedBy === "VIEWER" && !isViewerAdded) continue;
+    const isTransferredTask = Boolean(l.task.createdByUserId && l.task.createdByUserId !== userId);
+    if (taskSource === "OWN" && isTransferredTask) continue;
+    if (taskSource === "TRANSFERRED" && !isTransferredTask) continue;
+
     let date = "";
     if (l.logDate) date = istDateKey(l.logDate);
     else if (/^\d{4}-\d{2}-\d{2}$/.test(l.periodKey)) date = l.periodKey;
     else continue; // multi-day period without work date — skip day grid
     if (date < fromKey || date > toKey) continue;
     const isNonWork = Boolean(l.task.excludeFromWorkHours);
-    if (isNonWork) {
+    if (!isEvent && isNonWork) {
       nonWorkMinutes += l.minutes;
       if (excludeNonWork) continue;
     }
     if (excludeTaskSet.has(l.taskId)) continue;
-    const durationMinutes =
-      l.startMin !== null && l.endMin !== null && l.endMin > l.startMin
+    const durationMinutes = isEvent
+      ? 0
+      : l.startMin !== null && l.endMin !== null && l.endMin > l.startMin
         ? l.endMin - l.startMin
         : l.minutes;
     const breakdown = normalizeEffortBreakdown(l.effortBreakdown, l, l.minutes, l.startMin, l.endMin);
-    if (!matchesBreakdownFilters(breakdown, filters)) continue;
+    if (isEvent) {
+      if (hasBreakdownFilter && entryKind !== "EVENTS") continue;
+    } else if (!matchesBreakdownFilters(breakdown, filters)) {
+      continue;
+    }
     entries.push({
       id: l.id,
       source: "TASK",
       date,
-      minutes: l.minutes,
+      minutes: isEvent ? 0 : l.minutes,
       durationMinutes,
       title: l.task.title,
       refId: l.taskId,
@@ -379,9 +423,15 @@ export async function loadPersonHours(options: {
       periodKey: l.periodKey,
       status: l.status,
       excludeFromWorkHours: isNonWork,
+      isEvent,
+      loggedByUserId: l.loggedByUserId ?? null,
+      loggedByName: l.loggedByUser?.name ?? null,
+      isViewerAdded,
+      isTransferredTask,
+      createdByName: l.task.createdByUser?.name ?? null,
       parentTaskId: l.task.parentTaskId ?? null,
       parentTaskTitle: l.task.parentTask?.title ?? null,
-      effortBreakdown: breakdown,
+      effortBreakdown: isEvent ? undefined : breakdown,
     });
   }
 
@@ -410,10 +460,15 @@ export async function loadPersonHours(options: {
   let taskLogCount = 0;
 
   for (const e of entries) {
-    if (e.effortBreakdown) addToBreakdownTotals(breakdownTotals, e.effortBreakdown);
+    if (!e.isEvent && e.effortBreakdown) addToBreakdownTotals(breakdownTotals, e.effortBreakdown);
     const day =
       byDayMap.get(e.date) ??
       { date: e.date, requestMinutes: 0, taskMinutes: 0, totalMinutes: 0, entries: [] as HoursEntry[] };
+    if (e.isEvent) {
+      day.entries.push(e);
+      byDayMap.set(e.date, day);
+      continue;
+    }
     if (e.source === "REQUEST") {
       day.requestMinutes += e.minutes;
       requestMinutes += e.minutes;

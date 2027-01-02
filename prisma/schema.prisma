@@ -67,11 +67,13 @@ model AppUser {
   reads         RequestCommentRead[]
   workerRequests RequestWorker[] // requests this user is an extra worker on
   addedWorkers   RequestWorker[] @relation("WorkerAddedBy")
-  recurringTasks RecurringTask[] // tasks this user created
+  recurringTasks RecurringTask[] // tasks this user owns
+  createdTasks   RecurringTask[] @relation("TaskCreatedBy") // tasks originally created by this user
   taskAssignments TaskAssignee[] // tasks assigned to this user
   taskViewers     TaskViewer[] // tasks this user can view
   taskRequests    TaskRequester[] // tasks requested by this user
-  taskLogs       RecurringTaskLog[] // work logs this user has entered
+  taskLogs       RecurringTaskLog[] // work logs attributed to this user
+  loggedTaskLogs RecurringTaskLog[] @relation("TaskLogLoggedBy") // work logs entered by this user (incl. on-behalf)
   taskLogUploads TaskLogAttachment[] // PDFs this user uploaded on task logs
   taskLogEvents  TaskLogEvent[] // audit rows this user produced
   supervisedBy      WorkSupervision[] @relation("SupervisionSubject")
@@ -322,6 +324,9 @@ model RecurringTask {
   reminderEnabled Boolean          @default(true)
   reminderTime         String? // IST "HH:MM" — when the reminder is pushed; null = 09:00
   excludeFromWorkHours Boolean            @default(false) // true for break/non-work tasks like Lunch, Breakfast
+  isEvent              Boolean            @default(false) // true for point-in-time / day-marker events like Leave, Office Entry/Exit
+  createdByUserId      String?
+  createdByUser        AppUser?           @relation("TaskCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
   active               Boolean            @default(true)
   // Strict 2-level hierarchy: Main Task (parentTaskId = null) → Sub-task (parentTaskId -> Main Task).
   parentTaskId         String?
@@ -395,6 +400,8 @@ model RecurringTaskLog {
   onHoliday         Boolean             @default(false)
   requestedByUserId String?
   requestedByUser   AppUser?            @relation("TaskLogRequestedBy", fields: [requestedByUserId], references: [id], onDelete: SetNull)
+  loggedByUserId    String?
+  loggedByUser      AppUser?            @relation("TaskLogLoggedBy", fields: [loggedByUserId], references: [id], onDelete: SetNull)
   effortBreakdown   Json?
   viewers           EffortViewer[]
   comments          EffortComment[]

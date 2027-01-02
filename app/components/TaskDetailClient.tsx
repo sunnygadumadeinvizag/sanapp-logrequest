@@ -95,6 +95,7 @@ type Task = {
   reminderEnabled: boolean;
   reminderTime?: string | null;
   excludeFromWorkHours?: boolean;
+  isEvent?: boolean;
   active: boolean;
   parentTaskId?: string | null;
   parentTask?: { id: string; title: string } | null;

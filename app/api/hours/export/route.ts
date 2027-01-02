@@ -32,7 +32,26 @@ function parseFilters(url: URL): HoursFilters {
   const dayType = url.searchParams.get("dayType") || null;
   const location = url.searchParams.get("location") || null;
   const timing = url.searchParams.get("timing") || null;
-  return { excludeNonWork, includeTaskIds, excludeTaskIds, dayType, location, timing };
+  const rawAddedBy = url.searchParams.get("addedBy");
+  const addedBy: HoursFilters["addedBy"] =
+    rawAddedBy === "SELF" || rawAddedBy === "VIEWER" ? rawAddedBy : "ALL";
+  const rawTaskSource = url.searchParams.get("taskSource");
+  const taskSource: HoursFilters["taskSource"] =
+    rawTaskSource === "OWN" || rawTaskSource === "TRANSFERRED" ? rawTaskSource : "ALL";
+  const rawEntryKind = url.searchParams.get("entryKind");
+  const entryKind: HoursFilters["entryKind"] =
+    rawEntryKind === "WORK" || rawEntryKind === "EVENTS" ? rawEntryKind : "ALL";
+  return {
+    excludeNonWork,
+    includeTaskIds,
+    excludeTaskIds,
+    dayType,
+    location,
+    timing,
+    addedBy,
+    taskSource,
+    entryKind,
+  };
 }
 
 /**

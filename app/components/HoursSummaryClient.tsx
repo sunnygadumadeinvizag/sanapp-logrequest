@@ -24,6 +24,12 @@ type HoursEntry = {
   periodKey?: string | null;
   parentTaskId?: string | null;
   parentTaskTitle?: string | null;
+  isEvent?: boolean;
+  startMin?: number | null;
+  isViewerAdded?: boolean;
+  loggedByName?: string | null;
+  isTransferredTask?: boolean;
+  createdByName?: string | null;
 };
 
 type DayRow = {
@@ -118,6 +124,9 @@ export function HoursSummaryClient({
   const [dayType, setDayType] = useState("");
   const [location, setLocation] = useState("");
   const [timing, setTiming] = useState("");
+  const [entryKind, setEntryKind] = useState<"ALL" | "WORK" | "EVENTS">("ALL");
+  const [addedBy, setAddedBy] = useState<"ALL" | "SELF" | "VIEWER">("ALL");
+  const [taskSource, setTaskSource] = useState<"ALL" | "OWN" | "TRANSFERRED">("ALL");
   const [data, setData] = useState<Summary | null>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
@@ -143,6 +152,9 @@ export function HoursSummaryClient({
       if (dayType) qs.set("dayType", dayType);
       if (location) qs.set("location", location);
       if (timing) qs.set("timing", timing);
+      if (entryKind !== "ALL") qs.set("entryKind", entryKind);
+      if (addedBy !== "ALL") qs.set("addedBy", addedBy);
+      if (taskSource !== "ALL") qs.set("taskSource", taskSource);
       const res = await fetch(apiPath(`/api/hours?${qs}`), { cache: "no-store" });
       if (!res.ok) {
         const d = await res.json().catch(() => ({}));
@@ -157,7 +169,7 @@ export function HoursSummaryClient({
       setLoading(false);
       setBusy(false);
     }
-  }, [userId, from, to, excludeNonWork, includeTaskIds, excludeTaskIds, dayType, location, timing]);
+  }, [userId, from, to, excludeNonWork, includeTaskIds, excludeTaskIds, dayType, location, timing, entryKind, addedBy, taskSource]);
 
   const exportQs = (() => {
     const qs = new URLSearchParams();
@@ -170,6 +182,9 @@ export function HoursSummaryClient({
     if (dayType) qs.set("dayType", dayType);
     if (location) qs.set("location", location);
     if (timing) qs.set("timing", timing);
+    if (entryKind !== "ALL") qs.set("entryKind", entryKind);
+    if (addedBy !== "ALL") qs.set("addedBy", addedBy);
+    if (taskSource !== "ALL") qs.set("taskSource", taskSource);
     return qs.toString();
   })();
 
@@ -276,6 +291,51 @@ export function HoursSummaryClient({
             ]}
             placeholder="All timings"
             searchPlaceholder="Search timing..."
+            className="h-9 text-xs"
+          />
+        </div>
+        <div className="w-56 space-y-1">
+          <Label className="text-[11px]">Show</Label>
+          <SearchableSelect
+            value={entryKind}
+            onValueChange={(v) => setEntryKind((v || "ALL") as "ALL" | "WORK" | "EVENTS")}
+            options={[
+              { value: "ALL", label: "Work & Events" },
+              { value: "WORK", label: "Work Efforts Only" },
+              { value: "EVENTS", label: "Events Only (Leave, Entry/Exit)" },
+            ]}
+            placeholder="Work & Events"
+            searchPlaceholder="Search..."
+            className="h-9 text-xs"
+          />
+        </div>
+        <div className="w-52 space-y-1">
+          <Label className="text-[11px]">Added By</Label>
+          <SearchableSelect
+            value={addedBy}
+            onValueChange={(v) => setAddedBy((v || "ALL") as "ALL" | "SELF" | "VIEWER")}
+            options={[
+              { value: "ALL", label: "Both — User & Viewer" },
+              { value: "SELF", label: "Added by User only" },
+              { value: "VIEWER", label: "Added by Viewer only" },
+            ]}
+            placeholder="Both — User & Viewer"
+            searchPlaceholder="Search..."
+            className="h-9 text-xs"
+          />
+        </div>
+        <div className="w-48 space-y-1">
+          <Label className="text-[11px]">Task Source</Label>
+          <SearchableSelect
+            value={taskSource}
+            onValueChange={(v) => setTaskSource((v || "ALL") as "ALL" | "OWN" | "TRANSFERRED")}
+            options={[
+              { value: "ALL", label: "All Tasks" },
+              { value: "OWN", label: "Own Tasks" },
+              { value: "TRANSFERRED", label: "Transferred Tasks" },
+            ]}
+            placeholder="All Tasks"
+            searchPlaceholder="Search..."
             className="h-9 text-xs"
           />
         </div>
@@ -639,9 +699,25 @@ export function HoursSummaryClient({
                       className="flex items-center justify-between gap-3 p-3 text-sm no-underline transition-colors hover:bg-muted/40 hover:no-underline"
                     >
                       <div className="min-w-0 flex flex-wrap items-center gap-1.5">
-                        <Badge variant={e.source === "REQUEST" ? "outline" : "default"}>
-                          {e.source === "REQUEST" ? "Request" : "Task"}
-                        </Badge>
+                        {e.isEvent ? (
+                          <Badge variant="secondary" className="border-violet-200 bg-violet-50 text-violet-800 dark:border-violet-800 dark:bg-violet-950/50 dark:text-violet-200">
+                            Event
+                          </Badge>
+                        ) : (
+                          <Badge variant={e.source === "REQUEST" ? "outline" : "default"}>
+                            {e.source === "REQUEST" ? "Request" : "Task"}
+                          </Badge>
+                        )}
+                        {e.isViewerAdded && (
+                          <Badge variant="secondary" className="border-amber-200 bg-amber-50 text-amber-800 text-[10px] dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
+                            Added by Viewer{e.loggedByName ? `: ${e.loggedByName}` : ""}
+                          </Badge>
+                        )}
+                        {e.isTransferredTask && (
+                          <Badge variant="secondary" className="border-blue-200 bg-blue-50 text-blue-800 text-[10px] dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-200">
+                            Transferred{e.createdByName ? ` · ${e.createdByName}` : ""}
+                          </Badge>
+                        )}
                         <span className="truncate">
                           {e.source === "REQUEST" && e.number
                             ? `REQ-${String(e.number).padStart(4, "0")} — `
@@ -652,7 +728,15 @@ export function HoursSummaryClient({
                         </span>
                         <span className="text-xs text-muted-foreground">{e.date}</span>
                       </div>
-                      <span className="shrink-0 font-semibold">{fmtMin(e.minutes)}</span>
+                      {e.isEvent ? (
+                        <span className="shrink-0 text-xs font-medium text-violet-700 dark:text-violet-300">
+                          {e.startMin !== null && e.startMin !== undefined
+                            ? `${String(Math.floor(e.startMin / 60)).padStart(2, "0")}:${String(e.startMin % 60).padStart(2, "0")}`
+                            : "All day"}
+                        </span>
+                      ) : (
+                        <span className="shrink-0 font-semibold">{fmtMin(e.minutes)}</span>
+                      )}
                     </a>
                   ))}
                 </div>

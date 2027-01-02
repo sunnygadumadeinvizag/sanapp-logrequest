@@ -141,6 +141,7 @@ export async function GET(request: NextRequest) {
               { status: "COMPLETED" },
               { minutes: { gt: 0 } },
               { startMin: { not: null } },
+              { task: { isEvent: true } },
             ],
           },
         ],
@@ -155,6 +156,7 @@ export async function GET(request: NextRequest) {
             active: true,
             recurrence: true,
             excludeFromWorkHours: true,
+            isEvent: true,
             parentTaskId: true,
             parentTask: { select: { id: true, title: true } },
           },
@@ -196,6 +198,7 @@ export async function GET(request: NextRequest) {
         userId: true,
         recurrence: true,
         excludeFromWorkHours: true,
+        isEvent: true,
         parentTaskId: true,
         parentTask: { select: { id: true, title: true } },
       },
@@ -275,6 +278,7 @@ export async function GET(request: NextRequest) {
         l.endMin
       ),
       excludeFromWorkHours: l.task.excludeFromWorkHours,
+      isEvent: l.task.isEvent,
       taskRecurrence: l.task.recurrence,
       taskIsCreator: l.task.userId === me.id,
       taskActive: l.task.active,
@@ -326,6 +330,7 @@ export async function GET(request: NextRequest) {
       recurrence: t.recurrence,
       recurrenceLabel: recurrenceLabel(t.recurrence),
       excludeFromWorkHours: t.excludeFromWorkHours,
+      isEvent: t.isEvent,
       isCreator: t.userId === me.id,
       parentTaskId: t.parentTaskId ?? null,
       parentTaskTitle: t.parentTask?.title ?? null,
@@ -373,18 +378,23 @@ export async function POST(request: NextRequest) {
   }
   const { dayStartUtc } = bounds;
 
-  const startMin = clampInt(body.startMin, 0, 1425);
-  const endMin = clampInt(body.endMin, 1, 1440);
-  if (startMin !== null && endMin !== null && endMin <= startMin) {
+  const rawStartMin = clampInt(body.startMin, 0, 1425);
+  const rawEndMin = clampInt(body.endMin, 1, 1440);
+  const isEventBody = asBool(body.isEvent, false);
+  if (!isEventBody && rawStartMin !== null && rawEndMin !== null && rawEndMin <= rawStartMin) {
     return NextResponse.json({ error: "end_after_start" }, { status: 400 });
   }
+  const startMin = rawStartMin;
+  const endMin = isEventBody ? (rawStartMin ?? null) : rawEndMin;
 
-  const slotSpan = startMin !== null && endMin !== null ? endMin - startMin : null;
-  const actualMinutes = clampInt(body.actualMinutes ?? slotSpan, 0, 1440);
+  const slotSpan = !isEventBody && startMin !== null && endMin !== null ? endMin - startMin : null;
+  const actualMinutes = isEventBody
+    ? 0
+    : clampInt(body.actualMinutes ?? slotSpan, 0, 1440);
   if (actualMinutes === null) {
     return NextResponse.json({ error: "actual_minutes_required" }, { status: 400 });
   }
-  if (slotSpan !== null && actualMinutes > slotSpan) {
+  if (!isEventBody && slotSpan !== null && actualMinutes > slotSpan) {
     return NextResponse.json(
       { error: "effort_exceeds_slot_duration" },
       { status: 400 }
@@ -538,8 +548,27 @@ export async function POST(request: NextRequest) {
           })
         )?.name ?? "user"
     : null;
-  if (!task.excludeFromWorkHours && actualMinutes < 1) {
+  const isEventTask = Boolean(task.isEvent);
+  const effectiveActualMinutes = isEventTask ? 0 : actualMinutes;
+  const effectiveStartMin = isEventTask ? startMin : startMin;
+  const effectiveEndMin = isEventTask ? startMin : endMin;
+
+  if (!isEventTask && !task.excludeFromWorkHours && effectiveActualMinutes < 1) {
     return NextResponse.json({ error: "actual_minutes_required" }, { status: 400 });
+  }
+  if (!isEventTask && startMin !== null && endMin !== null && endMin <= startMin) {
+    return NextResponse.json({ error: "end_after_start" }, { status: 400 });
+  }
+  if (
+    !isEventTask &&
+    startMin !== null &&
+    endMin !== null &&
+    effectiveActualMinutes > endMin - startMin
+  ) {
+    return NextResponse.json(
+      { error: "effort_exceeds_slot_duration" },
+      { status: 400 }
+    );
   }
 
   if (file) {
@@ -578,11 +607,12 @@ export async function POST(request: NextRequest) {
         data: {
           taskId: task.id,
           userId: logUserId,
+          loggedByUserId: me.id,
           periodKey: key,
           status: "COMPLETED",
-          minutes: actualMinutes,
-          startMin,
-          endMin,
+          minutes: effectiveActualMinutes,
+          startMin: effectiveStartMin,
+          endMin: effectiveEndMin,
           note,
           logDate: dayStartUtc,
           loggedAt: new Date(),
@@ -598,9 +628,10 @@ export async function POST(request: NextRequest) {
         where: { taskId_periodKey_userId: { taskId: task.id, periodKey: key, userId: logUserId } },
         update: {
           status: "COMPLETED",
-          minutes: actualMinutes,
-          startMin,
-          endMin,
+          loggedByUserId: me.id,
+          minutes: effectiveActualMinutes,
+          startMin: effectiveStartMin,
+          endMin: effectiveEndMin,
           note,
           logDate: dayStartUtc,
           loggedAt: new Date(),
@@ -614,11 +645,12 @@ export async function POST(request: NextRequest) {
         create: {
           taskId: task.id,
           userId: logUserId,
+          loggedByUserId: me.id,
           periodKey: key,
           status: "COMPLETED",
-          minutes: actualMinutes,
-          startMin,
-          endMin,
+          minutes: effectiveActualMinutes,
+          startMin: effectiveStartMin,
+          endMin: effectiveEndMin,
           note,
           logDate: dayStartUtc,
           loggedAt: new Date(),

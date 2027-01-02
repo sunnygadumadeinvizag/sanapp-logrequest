@@ -65,6 +65,7 @@ export function NewTaskForm({
   const [reminder, setReminder] = useState(false);
   const [reminderTime, setReminderTime] = useState("09:00");
   const [excludeFromWorkHours, setExcludeFromWorkHours] = useState(false);
+  const [isEvent, setIsEvent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -151,7 +152,8 @@ export function NewTaskForm({
           requesterIds,
           reminderEnabled: reminder,
           reminderTime: reminder ? reminderTime : undefined,
-          excludeFromWorkHours,
+          excludeFromWorkHours: isEvent || excludeFromWorkHours,
+          isEvent,
           parentTaskId: parentTaskId || null,
         }),
       });
@@ -519,10 +521,28 @@ export function NewTaskForm({
         )}
       </div>
 
-      <div className="rounded-lg border p-3">
+      <div className="space-y-3 rounded-lg border p-3">
+        <label className="flex cursor-pointer items-start gap-2.5 text-sm font-medium">
+          <Checkbox
+            checked={isEvent}
+            onCheckedChange={(v) => {
+              const next = v === true;
+              setIsEvent(next);
+              if (next) setExcludeFromWorkHours(true);
+            }}
+            className="mt-0.5"
+          />
+          <span>
+            Mark as Event (no duration — e.g. Leave, Office Entry/Exit)
+            <span className="mt-0.5 block text-xs font-normal text-muted-foreground">
+              Events are recorded as a date (and optional single clock time) with zero duration, excluded from work-hour totals, and displayed directly on the Effort Calendar.
+            </span>
+          </span>
+        </label>
         <label className="flex cursor-pointer items-center gap-2 text-sm font-medium">
           <Checkbox
-            checked={excludeFromWorkHours}
+            checked={isEvent || excludeFromWorkHours}
+            disabled={isEvent}
             onCheckedChange={(v) => setExcludeFromWorkHours(v === true)}
           />
           Non-work / Break task (exclude from work hours — e.g. Lunch, Breakfast)

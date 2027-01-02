@@ -37,6 +37,7 @@ export default async function TasksPage() {
     orderBy: { createdAt: "desc" },
     include: {
       user: { select: { id: true, username: true, name: true } },
+      createdByUser: { select: { id: true, username: true, name: true } },
       parentTask: { select: { id: true, title: true } },
       assignees: { include: { user: { select: { id: true, username: true, name: true } } } },
       viewers: { include: { user: { select: { id: true, username: true, name: true } } } },
@@ -74,6 +75,10 @@ export default async function TasksPage() {
       reminderEnabled: t.reminderEnabled,
       reminderTime: t.reminderTime,
       excludeFromWorkHours: t.excludeFromWorkHours,
+      isEvent: t.isEvent,
+      createdByUserId: t.createdByUserId ?? null,
+      createdByUser: t.createdByUser ?? null,
+      isTransferredTask: Boolean(t.createdByUserId && t.createdByUserId !== t.userId),
       active: t.active,
       parentTaskId: t.parentTaskId ?? null,
       parentTask: t.parentTask ? { id: t.parentTask.id, title: t.parentTask.title } : null,

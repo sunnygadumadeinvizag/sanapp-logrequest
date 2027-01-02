@@ -24,6 +24,7 @@ export type StackHoursEntry = {
   startMin?: number | null;
   endMin?: number | null;
   excludeFromWorkHours?: boolean;
+  isEvent?: boolean;
   parentTaskId?: string | null;
   parentTaskTitle?: string | null;
 };
@@ -132,6 +133,9 @@ export function EffortStackBarsView({
   dayType = "",
   location = "",
   timing = "",
+  entryKind = "ALL",
+  addedBy = "ALL",
+  taskSource = "ALL",
   excludeNonWork: controlledExcludeNonWork,
   onSelectDay,
 }: {
@@ -141,6 +145,9 @@ export function EffortStackBarsView({
   dayType?: string;
   location?: string;
   timing?: string;
+  entryKind?: "ALL" | "WORK" | "EVENTS";
+  addedBy?: "ALL" | "SELF" | "VIEWER";
+  taskSource?: "ALL" | "OWN" | "TRANSFERRED";
   excludeNonWork?: boolean;
   onSelectDay?: (day: StackCalendarDay) => void;
 }) {
@@ -181,6 +188,9 @@ export function EffortStackBarsView({
       if (dayType) qs.set("dayType", dayType);
       if (location) qs.set("location", location);
       if (timing) qs.set("timing", timing);
+      if (entryKind !== "ALL") qs.set("entryKind", entryKind);
+      if (addedBy !== "ALL") qs.set("addedBy", addedBy);
+      if (taskSource !== "ALL") qs.set("taskSource", taskSource);
       const res = await fetch(apiPath(`/api/hours?${qs}`), { cache: "no-store" });
       if (!res.ok) {
         const d = await res.json().catch(() => ({}));
@@ -194,7 +204,7 @@ export function EffortStackBarsView({
     } finally {
       setLoading(false);
     }
-  }, [userId, range.from, range.to, excludeNonWork, includeTaskIdsKey, dayType, location, timing]);
+  }, [userId, range.from, range.to, excludeNonWork, includeTaskIdsKey, dayType, location, timing, entryKind, addedBy, taskSource]);
 
   useEffect(() => {
     load();
@@ -506,6 +516,7 @@ export function EffortStackBarsView({
                   { key: string; label: string; minutes: number; durationMinutes: number; color: string }
                 >();
                 for (const e of day.entries) {
+                  if (e.isEvent) continue;
                   const key = `${e.source}:${e.refId}`;
                   const cur = segMap.get(key) ?? {
                     key,
