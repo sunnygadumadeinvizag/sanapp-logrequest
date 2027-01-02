@@ -1,12 +1,30 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sessionUser } from "@/lib/requests";
-import { loadHoursCalendar } from "@/lib/hours";
+import { loadHoursCalendar, resolveHoursViewAccess, type HoursFilters } from "@/lib/hours";
 
 export const dynamic = "force-dynamic";
 
+function parseFilters(url: URL): HoursFilters {
+  const excludeNonWork =
+    url.searchParams.get("excludeNonWork") !== "0" &&
+    url.searchParams.get("excludeNonWork") !== "false";
+  const rawIncludeIds = url.searchParams.get("includeTaskIds") ?? "";
+  const includeTaskIds = rawIncludeIds
+    ? rawIncludeIds.split(",").map((s) => s.trim()).filter(Boolean)
+    : [];
+  const rawExcludeIds = url.searchParams.get("excludeTaskIds") ?? "";
+  const excludeTaskIds = rawExcludeIds
+    ? rawExcludeIds.split(",").map((s) => s.trim()).filter(Boolean)
+    : [];
+  const dayType = url.searchParams.get("dayType") || null;
+  const location = url.searchParams.get("location") || null;
+  const timing = url.searchParams.get("timing") || null;
+  return { excludeNonWork, includeTaskIds, excludeTaskIds, dayType, location, timing };
+}
+
 /**
- * GET /api/hours/calendar?month=YYYY-MM&userId=
- * Month grid of a person's request + task hours (IST).
+ * GET /api/hours/calendar?month=YYYY-MM&userId=&excludeNonWork=1&includeTaskIds=&excludeTaskIds=&dayType=&location=&timing=
+ * Month grid of a person's request + task hours (IST), accessible to self, viewers, POC & ADMIN.
  */
 export async function GET(request: NextRequest) {
   const me = await sessionUser();
@@ -20,10 +38,16 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "bad_month" }, { status: 400 });
   }
   const userId = url.searchParams.get("userId") || me.id;
-  if (userId !== me.id && me.role !== "POC" && me.role !== "ADMIN") {
+  const access = await resolveHoursViewAccess(me, userId);
+  if (!access.allowed) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
 
-  const data = await loadHoursCalendar({ userId, month });
+  const filters = parseFilters(url);
+  const data = await loadHoursCalendar({
+    userId,
+    month,
+    filters: { ...filters, allowedTaskIds: access.allowedTaskIds },
+  });
   return NextResponse.json(data);
 }

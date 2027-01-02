@@ -4,9 +4,11 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiPath } from "sanapp-common-ui";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { DatePicker } from "./DatePicker";
+import { breakdownBadges, type EffortBreakdown } from "@/lib/effort-breakdown";
 import {
   Dialog,
   DialogContent,
@@ -23,6 +25,7 @@ import {
   ListTodo,
   CalendarDays,
   BarChart3,
+  X,
 } from "lucide-react";
 import { EffortStackBarsView } from "./EffortStackBarsView";
 
@@ -31,6 +34,7 @@ type HoursEntry = {
   source: "REQUEST" | "TASK";
   date: string;
   minutes: number;
+  durationMinutes?: number;
   title: string;
   refId: string;
   note: string | null;
@@ -38,6 +42,17 @@ type HoursEntry = {
   periodKey?: string | null;
   startedAt?: string | null;
   endedAt?: string | null;
+  startMin?: number | null;
+  endMin?: number | null;
+  parentTaskTitle?: string | null;
+  effortBreakdown?: EffortBreakdown;
+};
+
+type AvailableTask = {
+  id: string;
+  title: string;
+  excludeFromWorkHours: boolean;
+  parentTaskId?: string | null;
   parentTaskTitle?: string | null;
 };
 
@@ -55,8 +70,12 @@ type CalResp = {
   days: CalendarDay[];
   monthMinutes: number;
   monthMinutesLabel: string;
+  monthDurationMinutes?: number;
+  monthDurationLabel?: string;
   requestMinutes: number;
   taskMinutes: number;
+  nonWorkMinutes?: number;
+  availableTasks?: AvailableTask[];
 };
 
 type Person = { id: string; name: string; username: string; role: string };
@@ -83,6 +102,11 @@ function fmtMin(m: number) {
   if (h && min) return `${h}h ${min}m`;
   if (h) return `${h}h`;
   return `${min}m`;
+}
+
+function fmtSlotClock(min: number): string {
+  const clamped = Math.max(0, Math.min(1440, Math.round(min)));
+  return `${String(Math.floor(clamped / 60)).padStart(2, "0")}:${String(clamped % 60).padStart(2, "0")}`;
 }
 
 export function HoursCalendarClient({
@@ -113,12 +137,22 @@ export function HoursCalendarClient({
   const [err, setErr] = useState<string | null>(null);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
+  const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
+  const [dayType, setDayType] = useState("");
+  const [location, setLocation] = useState("");
+  const [timing, setTiming] = useState("");
+  const [excludeNonWork, setExcludeNonWork] = useState(true);
 
   const load = useCallback(async () => {
     setLoading(true);
     setErr(null);
     try {
       const qs = new URLSearchParams({ month, userId });
+      qs.set("excludeNonWork", excludeNonWork ? "1" : "0");
+      if (selectedTaskIds.length > 0) qs.set("includeTaskIds", selectedTaskIds.join(","));
+      if (dayType) qs.set("dayType", dayType);
+      if (location) qs.set("location", location);
+      if (timing) qs.set("timing", timing);
       const res = await fetch(apiPath(`/api/hours/calendar?${qs}`), { cache: "no-store" });
       if (!res.ok) {
         const d = await res.json().catch(() => ({}));
@@ -132,7 +166,7 @@ export function HoursCalendarClient({
     } finally {
       setLoading(false);
     }
-  }, [month, userId]);
+  }, [month, userId, excludeNonWork, selectedTaskIds, dayType, location, timing]);
 
   useEffect(() => {
     load();
@@ -236,10 +270,124 @@ export function HoursCalendarClient({
         {title && <span className="text-xs text-muted-foreground">{title}</span>}
       </div>
 
+      {/* Filter bar: individual/selected tasks, day type, location, timing */}
+      <div className="flex flex-wrap items-end gap-3 rounded-lg border bg-card p-3">
+        <label className="flex h-9 cursor-pointer items-center gap-2 rounded-md border bg-background px-3 text-xs font-medium">
+          <Checkbox
+            checked={excludeNonWork}
+            onCheckedChange={(v) => setExcludeNonWork(v === true)}
+          />
+          <span>Exclude non-work / break tasks</span>
+        </label>
+        <div className="w-40 space-y-1">
+          <Label className="text-[11px]">Day Type</Label>
+          <SearchableSelect
+            value={dayType}
+            onValueChange={setDayType}
+            options={[
+              { value: "", label: "All day types" },
+              { value: "workingDay", label: "Working Day" },
+              { value: "onLeave", label: "On Leave" },
+              { value: "onHoliday", label: "On Holiday" },
+            ]}
+            placeholder="All day types"
+            searchPlaceholder="Search day type..."
+            className="h-9 text-xs"
+          />
+        </div>
+        <div className="w-48 space-y-1">
+          <Label className="text-[11px]">Location</Label>
+          <SearchableSelect
+            value={location}
+            onValueChange={setLocation}
+            options={[
+              { value: "", label: "All locations" },
+              { value: "office", label: "From Office" },
+              { value: "home", label: "From Home" },
+              { value: "away", label: "Away from Office & Home" },
+            ]}
+            placeholder="All locations"
+            searchPlaceholder="Search location..."
+            className="h-9 text-xs"
+          />
+        </div>
+        <div className="w-56 space-y-1">
+          <Label className="text-[11px]">Timing</Label>
+          <SearchableSelect
+            value={timing}
+            onValueChange={setTiming}
+            options={[
+              { value: "", label: "All timings" },
+              { value: "officeHours", label: "During Office Hours (09:00–18:00)" },
+              { value: "beyondHours", label: "Beyond Office Hours" },
+            ]}
+            placeholder="All timings"
+            searchPlaceholder="Search timing..."
+            className="h-9 text-xs"
+          />
+        </div>
+        {data?.availableTasks && data.availableTasks.length > 0 && (
+          <div className="w-64 space-y-1">
+            <Label className="text-[11px]">Filter by task(s)</Label>
+            <SearchableSelect
+              value=""
+              onValueChange={(id) => {
+                if (id && !selectedTaskIds.includes(id)) {
+                  setSelectedTaskIds((prev) => [...prev, id]);
+                }
+              }}
+              options={data.availableTasks
+                .filter((t) => !selectedTaskIds.includes(t.id))
+                .map((t) => ({
+                  value: t.id,
+                  label: `${t.parentTaskTitle ? `${t.parentTaskTitle} › ` : ""}${t.title}${t.excludeFromWorkHours ? " (Break)" : ""}`,
+                }))}
+              placeholder="+ Select task to filter…"
+              searchPlaceholder="Search tasks..."
+              className="h-9 text-xs"
+            />
+          </div>
+        )}
+        {selectedTaskIds.length > 0 && (
+          <div className="flex w-full flex-wrap items-center gap-1.5 pt-1">
+            <span className="text-[11px] text-muted-foreground">Showing tasks:</span>
+            {selectedTaskIds.map((tid) => {
+              const t = data?.availableTasks?.find((x) => x.id === tid);
+              return (
+                <Badge key={tid} variant="secondary" className="gap-1 pr-1 text-[11px] font-normal">
+                  {t?.parentTaskTitle ? `${t.parentTaskTitle} › ` : ""}
+                  {t?.title ?? tid}
+                  <button
+                    type="button"
+                    onClick={() => setSelectedTaskIds((prev) => prev.filter((x) => x !== tid))}
+                    className="rounded-full p-0.5 hover:bg-muted-foreground/20"
+                    aria-label="Remove task filter"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </Badge>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => setSelectedTaskIds([])}
+              className="text-[11px] text-primary hover:underline"
+            >
+              Clear tasks
+            </button>
+          </div>
+        )}
+      </div>
+
       {viewMode === "effort" ? (
         <EffortStackBarsView
           userId={userId}
           month={month}
+          includeTaskIds={selectedTaskIds}
+          dayType={dayType}
+          location={location}
+          timing={timing}
+          excludeNonWork={excludeNonWork}
           onSelectDay={(d) => setSelected(d)}
         />
       ) : (
@@ -247,17 +395,30 @@ export function HoursCalendarClient({
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-sm">
           <div className="flex flex-wrap gap-3">
             <span className="text-muted-foreground">
-              Month:{" "}
+              Effort:{" "}
               <span className="font-semibold text-foreground">
                 {data ? data.monthMinutesLabel || fmtMin(data.monthMinutes) : "—"}
               </span>
             </span>
+            {data && (data.monthDurationMinutes ?? 0) > 0 && (
+              <span className="text-muted-foreground">
+                Duration:{" "}
+                <span className="font-semibold text-foreground">
+                  {data.monthDurationLabel || fmtMin(data.monthDurationMinutes ?? 0)}
+                </span>
+              </span>
+            )}
             <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
               <Ticket className="h-3.5 w-3.5" /> Requests {data ? fmtMin(data.requestMinutes) : "—"}
             </span>
             <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
               <ListTodo className="h-3.5 w-3.5" /> Tasks {data ? fmtMin(data.taskMinutes) : "—"}
             </span>
+            {selectedTaskIds.length > 0 && (
+              <Badge variant="outline" className="text-[10px]">
+                {selectedTaskIds.length} task{selectedTaskIds.length === 1 ? "" : "s"} selected
+              </Badge>
+            )}
           </div>
           <span className="flex flex-wrap gap-2 text-xs text-muted-foreground">
             <span className="inline-flex items-center gap-1">
@@ -288,6 +449,10 @@ export function HoursCalendarClient({
                   const dayNum = Number(day.date.slice(8, 10));
                   const isToday = day.date === today;
                   const has = day.totalMinutes > 0;
+                  const dayDuration = day.entries.reduce(
+                    (s, e) => s + (e.durationMinutes ?? e.minutes),
+                    0
+                  );
                   return (
                     <button
                       key={day.date}
@@ -308,6 +473,11 @@ export function HoursCalendarClient({
                       {has && (
                         <span className="mt-0.5 block text-[10px] font-semibold text-primary">
                           {fmtMin(day.totalMinutes)}
+                        </span>
+                      )}
+                      {has && dayDuration > 0 && dayDuration !== day.totalMinutes && (
+                        <span className="block text-[9px] text-muted-foreground">
+                          Dur {fmtMin(dayDuration)}
                         </span>
                       )}
                       {day.requestMinutes > 0 && (
@@ -339,7 +509,13 @@ export function HoursCalendarClient({
             </DialogTitle>
             <DialogDescription>
               {selected
-                ? `${fmtMin(selected.totalMinutes)} total · ${fmtMin(selected.requestMinutes)} requests · ${fmtMin(selected.taskMinutes)} tasks`
+                ? (() => {
+                    const dur = selected.entries.reduce(
+                      (s, e) => s + (e.durationMinutes ?? e.minutes),
+                      0
+                    );
+                    return `${fmtMin(selected.totalMinutes)} effort${dur > 0 && dur !== selected.totalMinutes ? ` · ${fmtMin(dur)} duration` : ""} · ${fmtMin(selected.requestMinutes)} requests · ${fmtMin(selected.taskMinutes)} tasks`;
+                  })()
                 : ""}
             </DialogDescription>
           </DialogHeader>
@@ -348,62 +524,83 @@ export function HoursCalendarClient({
               {selected.entries.length === 0 ? (
                 <p className="text-sm text-muted-foreground">No hours logged this day.</p>
               ) : (
-                selected.entries.map((e) => (
-                  <div
-                    key={e.id}
-                    className="rounded-md border p-3 text-sm"
-                  >
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <Badge variant={e.source === "REQUEST" ? "outline" : "default"}>
-                            {e.source === "REQUEST" ? "Request" : "Task"}
-                          </Badge>
-                          <span className="font-medium">
-                            {e.source === "REQUEST" && e.number
-                              ? `REQ-${String(e.number).padStart(4, "0")} — `
-                              : e.parentTaskTitle
-                                ? `${e.parentTaskTitle} › `
-                                : ""}
-                            {e.title}
-                          </span>
-                        </div>
-                        {e.note && (
-                          <p className="mt-1 text-xs text-muted-foreground">{e.note}</p>
-                        )}
-                        {e.startedAt && (
-                          <p className="mt-0.5 text-[11px] text-muted-foreground">
-                            {new Date(e.startedAt).toLocaleTimeString("en-IN", {
-                              hour: "2-digit",
-                              minute: "2-digit",
-                              timeZone: "Asia/Kolkata",
-                            })}
-                            {e.endedAt &&
-                              ` – ${new Date(e.endedAt).toLocaleTimeString("en-IN", {
+                selected.entries.map((e) => {
+                  const slotDur = e.durationMinutes ?? e.minutes;
+                  const badges = e.effortBreakdown ? breakdownBadges(e.effortBreakdown, e.minutes) : [];
+                  return (
+                    <div
+                      key={e.id}
+                      className="rounded-md border p-3 text-sm"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Badge variant={e.source === "REQUEST" ? "outline" : "default"}>
+                              {e.source === "REQUEST" ? "Request" : "Task"}
+                            </Badge>
+                            <span className="font-medium">
+                              {e.source === "REQUEST" && e.number
+                                ? `REQ-${String(e.number).padStart(4, "0")} — `
+                                : e.parentTaskTitle
+                                  ? `${e.parentTaskTitle} › `
+                                  : ""}
+                              {e.title}
+                            </span>
+                          </div>
+                          {e.note && (
+                            <p className="mt-1 text-xs text-muted-foreground">{e.note}</p>
+                          )}
+                          {(e.startMin !== null && e.startMin !== undefined && e.endMin !== null && e.endMin !== undefined) ? (
+                            <p className="mt-0.5 text-[11px] text-muted-foreground">
+                              Window: {fmtSlotClock(e.startMin)}–{fmtSlotClock(e.endMin)} · Duration {fmtMin(slotDur)}
+                            </p>
+                          ) : e.startedAt ? (
+                            <p className="mt-0.5 text-[11px] text-muted-foreground">
+                              {new Date(e.startedAt).toLocaleTimeString("en-IN", {
                                 hour: "2-digit",
                                 minute: "2-digit",
                                 timeZone: "Asia/Kolkata",
-                              })}`}
-                          </p>
-                        )}
-                        {e.periodKey && (
-                          <p className="mt-0.5 text-[11px] text-muted-foreground">Period {e.periodKey}</p>
-                        )}
+                              })}
+                              {e.endedAt &&
+                                ` – ${new Date(e.endedAt).toLocaleTimeString("en-IN", {
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                                  timeZone: "Asia/Kolkata",
+                                })}`}
+                              {slotDur > 0 ? ` · Duration ${fmtMin(slotDur)}` : ""}
+                            </p>
+                          ) : null}
+                          {badges.length > 0 && (
+                            <div className="mt-1.5 flex flex-wrap gap-1">
+                              {badges.map((b, bi) => (
+                                <Badge key={bi} variant="secondary" className="px-1.5 py-0 text-[10px] font-normal">
+                                  {b.label}
+                                </Badge>
+                              ))}
+                            </div>
+                          )}
+                          {e.periodKey && (
+                            <p className="mt-0.5 text-[11px] text-muted-foreground">Period {e.periodKey}</p>
+                          )}
+                        </div>
+                        <div className="shrink-0 text-right">
+                          <span className="block text-sm font-semibold">{fmtMin(e.minutes)}</span>
+                          <span className="block text-[10px] text-muted-foreground">effort</span>
+                        </div>
                       </div>
-                      <span className="shrink-0 text-sm font-semibold">{fmtMin(e.minutes)}</span>
+                      <div className="mt-1.5">
+                        <a
+                          href={apiPath(
+                            e.source === "REQUEST" ? `/requests/${e.refId}` : `/tasks/${e.refId}`
+                          )}
+                          className="text-xs text-primary hover:underline"
+                        >
+                          Open {e.source === "REQUEST" ? "request" : "task"} →
+                        </a>
+                      </div>
                     </div>
-                    <div className="mt-1.5">
-                      <a
-                        href={apiPath(
-                          e.source === "REQUEST" ? `/requests/${e.refId}` : `/tasks/${e.refId}`
-                        )}
-                        className="text-xs text-primary hover:underline"
-                      >
-                        Open {e.source === "REQUEST" ? "request" : "task"} →
-                      </a>
-                    </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           )}

@@ -1,11 +1,22 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sessionUser } from "@/lib/requests";
-import { loadPersonHours, loadTeamHours, type HoursFilters } from "@/lib/hours";
+import {
+  loadPersonHours,
+  loadTeamHours,
+  resolveHoursViewAccess,
+  type HoursFilters,
+} from "@/lib/hours";
 
 export const dynamic = "force-dynamic";
 
 function parseFilters(url: URL): HoursFilters {
-  const excludeNonWork = url.searchParams.get("excludeNonWork") !== "0" && url.searchParams.get("excludeNonWork") !== "false";
+  const excludeNonWork =
+    url.searchParams.get("excludeNonWork") !== "0" &&
+    url.searchParams.get("excludeNonWork") !== "false";
+  const rawIncludeIds = url.searchParams.get("includeTaskIds") ?? "";
+  const includeTaskIds = rawIncludeIds
+    ? rawIncludeIds.split(",").map((s) => s.trim()).filter(Boolean)
+    : [];
   const rawExcludeIds = url.searchParams.get("excludeTaskIds") ?? "";
   const excludeTaskIds = rawExcludeIds
     ? rawExcludeIds.split(",").map((s) => s.trim()).filter(Boolean)
@@ -13,11 +24,11 @@ function parseFilters(url: URL): HoursFilters {
   const dayType = url.searchParams.get("dayType") || null;
   const location = url.searchParams.get("location") || null;
   const timing = url.searchParams.get("timing") || null;
-  return { excludeNonWork, excludeTaskIds, dayType, location, timing };
+  return { excludeNonWork, includeTaskIds, excludeTaskIds, dayType, location, timing };
 }
 
 /**
- * GET /api/hours?userId=&from=YYYY-MM-DD&to=YYYY-MM-DD&team=1&excludeNonWork=1&excludeTaskIds=&dayType=&location=&timing=
+ * GET /api/hours?userId=&from=YYYY-MM-DD&to=YYYY-MM-DD&team=1&excludeNonWork=1&includeTaskIds=&excludeTaskIds=&dayType=&location=&timing=
  */
 export async function GET(request: NextRequest) {
   const me = await sessionUser();
@@ -39,7 +50,8 @@ export async function GET(request: NextRequest) {
   }
 
   const targetId = userId || me.id;
-  if (targetId !== me.id && me.role !== "POC" && me.role !== "ADMIN") {
+  const access = await resolveHoursViewAccess(me, targetId);
+  if (!access.allowed) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
 
@@ -48,7 +60,10 @@ export async function GET(request: NextRequest) {
     from,
     to,
     limitEntries: 500,
-    filters,
+    filters: { ...filters, allowedTaskIds: access.allowedTaskIds },
   });
-  return NextResponse.json({ ...data, canViewOthers: me.role === "POC" || me.role === "ADMIN" });
+  return NextResponse.json({
+    ...data,
+    canViewOthers: me.role === "POC" || me.role === "ADMIN" || access.allowedTaskIds !== null,
+  });
 }

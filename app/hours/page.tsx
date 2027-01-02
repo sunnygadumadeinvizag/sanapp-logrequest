@@ -1,5 +1,5 @@
 import { currentUser } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
+import { listViewablePeopleForHours } from "@/lib/hours";
 import { AppShell } from "@app/components/AppShell";
 import { Breadcrumb, apiPath } from "sanapp-common-ui";
 import { HoursSummaryClient } from "@app/components/HoursSummaryClient";
@@ -15,17 +15,10 @@ export default async function HoursPage({
   const me = await currentUser();
   if (!me) notFound();
   const sp = await searchParams;
-  const canViewOthers = me.role === "POC" || me.role === "ADMIN";
+  const people = await listViewablePeopleForHours(me);
+  const canViewOthers = people.length > 1 || me.role === "POC" || me.role === "ADMIN";
 
-  let people: { id: string; name: string; username: string; role: string }[] = [];
-  if (canViewOthers) {
-    people = await prisma.appUser.findMany({
-      orderBy: { name: "asc" },
-      select: { id: true, name: true, username: true, role: true },
-    });
-  }
-
-  const target = sp.user && (sp.user === me.id || canViewOthers) ? sp.user : me.id;
+  const target = sp.user && people.some((p) => p.id === sp.user) ? sp.user : me.id;
 
   return (
     <AppShell

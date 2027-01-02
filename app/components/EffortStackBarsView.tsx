@@ -13,6 +13,7 @@ export type StackHoursEntry = {
   source: "REQUEST" | "TASK";
   date: string;
   minutes: number;
+  durationMinutes?: number;
   title: string;
   refId: string;
   note: string | null;
@@ -20,6 +21,8 @@ export type StackHoursEntry = {
   periodKey?: string | null;
   startedAt?: string | null;
   endedAt?: string | null;
+  startMin?: number | null;
+  endMin?: number | null;
   excludeFromWorkHours?: boolean;
   parentTaskId?: string | null;
   parentTaskTitle?: string | null;
@@ -125,21 +128,35 @@ function hashColorIndex(key: string): number {
 export function EffortStackBarsView({
   userId,
   month,
+  includeTaskIds = [],
+  dayType = "",
+  location = "",
+  timing = "",
+  excludeNonWork: controlledExcludeNonWork,
   onSelectDay,
 }: {
   userId: string;
   month: string;
+  includeTaskIds?: string[];
+  dayType?: string;
+  location?: string;
+  timing?: string;
+  excludeNonWork?: boolean;
   onSelectDay?: (day: StackCalendarDay) => void;
 }) {
   const [rangeMode, setRangeMode] = useState<RangeMode>("week");
   const [anchorDate, setAnchorDate] = useState<string>(todayIST());
   const [customFrom, setCustomFrom] = useState<string>(shiftDate(todayIST(), -6));
   const [customTo, setCustomTo] = useState<string>(todayIST());
-  const [excludeNonWork, setExcludeNonWork] = useState(true);
+  const [internalExcludeNonWork, setInternalExcludeNonWork] = useState(true);
+  const excludeNonWork = controlledExcludeNonWork ?? internalExcludeNonWork;
+  const setExcludeNonWork = setInternalExcludeNonWork;
   const [showEmptyDays, setShowEmptyDays] = useState(true);
   const [data, setData] = useState<HoursApiResp | null>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
+
+  const includeTaskIdsKey = includeTaskIds.join(",");
 
   const range = useMemo(() => {
     if (rangeMode === "day") return { from: anchorDate, to: anchorDate };
@@ -160,6 +177,10 @@ export function EffortStackBarsView({
         to: range.to,
         excludeNonWork: excludeNonWork ? "1" : "0",
       });
+      if (includeTaskIdsKey) qs.set("includeTaskIds", includeTaskIdsKey);
+      if (dayType) qs.set("dayType", dayType);
+      if (location) qs.set("location", location);
+      if (timing) qs.set("timing", timing);
       const res = await fetch(apiPath(`/api/hours?${qs}`), { cache: "no-store" });
       if (!res.ok) {
         const d = await res.json().catch(() => ({}));
@@ -173,7 +194,7 @@ export function EffortStackBarsView({
     } finally {
       setLoading(false);
     }
-  }, [userId, range.from, range.to, excludeNonWork]);
+  }, [userId, range.from, range.to, excludeNonWork, includeTaskIdsKey, dayType, location, timing]);
 
   useEffect(() => {
     load();
@@ -482,7 +503,7 @@ export function EffortStackBarsView({
                 // Aggregate entries per task/request on this day
                 const segMap = new Map<
                   string,
-                  { key: string; label: string; minutes: number; color: string }
+                  { key: string; label: string; minutes: number; durationMinutes: number; color: string }
                 >();
                 for (const e of day.entries) {
                   const key = `${e.source}:${e.refId}`;
@@ -490,12 +511,18 @@ export function EffortStackBarsView({
                     key,
                     label: entryDisplayName(e),
                     minutes: 0,
+                    durationMinutes: 0,
                     color: colorMap.get(key) ?? PALETTE[0],
                   };
                   cur.minutes += e.minutes;
+                  cur.durationMinutes += e.durationMinutes ?? e.minutes;
                   segMap.set(key, cur);
                 }
                 const segments = [...segMap.values()].sort((a, b) => b.minutes - a.minutes);
+                const dayDuration = day.entries.reduce(
+                  (s, e) => s + (e.durationMinutes ?? e.minutes),
+                  0
+                );
                 const barHeight = rangeMode === "day" ? "h-12" : "h-9";
 
                 return (
@@ -513,6 +540,11 @@ export function EffortStackBarsView({
                         }`}
                       >
                         {fmtMin(day.totalMinutes)}
+                        {dayDuration > 0 && dayDuration !== day.totalMinutes ? (
+                          <span className="ml-1 font-normal text-muted-foreground">
+                            / {fmtMin(dayDuration)}
+                          </span>
+                        ) : null}
                       </p>
                     </div>
 
@@ -539,7 +571,10 @@ export function EffortStackBarsView({
                           const widthPct = Math.max(1.2, (seg.minutes / scaleMax) * 100);
                           const showFullLabel = widthPct >= 14;
                           const showShortTime = !showFullLabel && widthPct >= 5.5;
-                          const titleText = `${seg.label} — ${fmtMin(seg.minutes)}`;
+                          const titleText =
+                            seg.durationMinutes !== seg.minutes
+                              ? `${seg.label} — ${fmtMin(seg.minutes)} effort / ${fmtMin(seg.durationMinutes)} duration`
+                              : `${seg.label} — ${fmtMin(seg.minutes)}`;
                           return (
                             <div
                               key={seg.key}

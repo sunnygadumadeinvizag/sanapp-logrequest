@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { fmtMinutes } from "@/lib/labels";
 import { istDateKey, istDateFromString } from "@/lib/tasks";
+import { getSupervisedUserIds } from "@/lib/supervision";
 import {
   addToBreakdownTotals,
   emptyBreakdownTotals,
@@ -14,7 +15,9 @@ export type HoursSource = "REQUEST" | "TASK";
 
 export type HoursFilters = {
   excludeNonWork?: boolean;
+  includeTaskIds?: string[];
   excludeTaskIds?: string[];
+  allowedTaskIds?: string[] | null;
   dayType?: string | null;
   location?: string | null;
   timing?: string | null;
@@ -25,6 +28,7 @@ export type HoursEntry = {
   source: HoursSource;
   date: string; // YYYY-MM-DD IST
   minutes: number;
+  durationMinutes?: number;
   title: string;
   refId: string; // requestId or taskId
   note: string | null;
@@ -113,6 +117,85 @@ function workLogDayKey(startedAt: Date, endedAt: Date | null): string {
 }
 
 /**
+ * Resolve whether `me` can view Effort Summary / Effort Calendar for `targetUserId`.
+ * - Self, POC, ADMIN, and Work Supervision viewers get full access (`allowedTaskIds: null`).
+ * - Task Viewers (not supervising the user) get task-scoped access (`allowedTaskIds: [...]`).
+ */
+export async function resolveHoursViewAccess(
+  me: { id: string; role: string; primaryRole?: string | null },
+  targetUserId: string
+): Promise<{ allowed: boolean; allowedTaskIds: string[] | null }> {
+  if (targetUserId === me.id || me.role === "POC" || me.role === "ADMIN") {
+    return { allowed: true, allowedTaskIds: null };
+  }
+  const supervised = await getSupervisedUserIds({
+    id: me.id,
+    primaryRole: me.primaryRole ?? null,
+  });
+  if (supervised.includes(targetUserId)) {
+    return { allowed: true, allowedTaskIds: null };
+  }
+  const viewerTasks = await prisma.taskViewer.findMany({
+    where: {
+      userId: me.id,
+      task: {
+        OR: [
+          { userId: targetUserId },
+          { assignees: { some: { userId: targetUserId } } },
+        ],
+      },
+    },
+    select: { taskId: true },
+  });
+  if (viewerTasks.length > 0) {
+    return { allowed: true, allowedTaskIds: viewerTasks.map((t) => t.taskId) };
+  }
+  return { allowed: false, allowedTaskIds: null };
+}
+
+/**
+ * List people whose Effort Summary / Effort Calendar `me` is allowed to view
+ * (all users for POC/ADMIN; self + supervised users + viewed task owners/assignees for others).
+ */
+export async function listViewablePeopleForHours(me: {
+  id: string;
+  role: string;
+  primaryRole?: string | null;
+}): Promise<Array<{ id: string; name: string; username: string; role: string }>> {
+  if (me.role === "POC" || me.role === "ADMIN") {
+    return prisma.appUser.findMany({
+      orderBy: { name: "asc" },
+      select: { id: true, name: true, username: true, role: true },
+    });
+  }
+  const ids = new Set<string>([me.id]);
+  const [supervised, viewedTasks] = await Promise.all([
+    getSupervisedUserIds({ id: me.id, primaryRole: me.primaryRole ?? null }),
+    prisma.taskViewer.findMany({
+      where: { userId: me.id },
+      select: {
+        task: {
+          select: {
+            userId: true,
+            assignees: { select: { userId: true } },
+          },
+        },
+      },
+    }),
+  ]);
+  for (const uid of supervised) ids.add(uid);
+  for (const vt of viewedTasks) {
+    ids.add(vt.task.userId);
+    for (const a of vt.task.assignees) ids.add(a.userId);
+  }
+  return prisma.appUser.findMany({
+    where: { id: { in: [...ids] } },
+    orderBy: { name: "asc" },
+    select: { id: true, name: true, username: true, role: true },
+  });
+}
+
+/**
  * Unified hours for one person: request WorkLogs + completed task logs.
  * Window defaults to the last 90 days (inclusive of today).
  */
@@ -126,7 +209,12 @@ export async function loadPersonHours(options: {
   const { userId } = options;
   const filters = options.filters ?? {};
   const excludeNonWork = filters.excludeNonWork !== false;
+  const includeTaskSet = new Set((filters.includeTaskIds ?? []).filter(Boolean));
   const excludeTaskSet = new Set((filters.excludeTaskIds ?? []).filter(Boolean));
+  const allowedTaskSet =
+    filters.allowedTaskIds !== undefined && filters.allowedTaskIds !== null
+      ? new Set(filters.allowedTaskIds.filter(Boolean))
+      : null;
   const now = new Date();
   const defaultFrom = new Date(now.getTime() - 89 * 86400000);
   const fromKey = options.from || istDateKey(defaultFrom);
@@ -192,6 +280,7 @@ export async function loadPersonHours(options: {
     }
   >();
   for (const l of taskLogs) {
+    if (allowedTaskSet !== null && !allowedTaskSet.has(l.taskId)) continue;
     if (!availableTasksMap.has(l.taskId)) {
       availableTasksMap.set(l.taskId, {
         id: l.taskId,
@@ -206,46 +295,59 @@ export async function loadPersonHours(options: {
   const entries: HoursEntry[] = [];
   let nonWorkMinutes = 0;
 
-  for (const w of workLogs) {
-    const date = workLogDayKey(w.startedAt, w.endedAt);
-    if (date < fromKey || date > toKey) continue;
-    const minutes =
-      w.endedAt != null
-        ? w.minutes
-        : Math.max(0, Math.floor((now.getTime() - w.startedAt.getTime()) / 60000));
-    if (minutes <= 0 && w.endedAt == null) continue;
-    const dayStart = istDateFromString(date);
-    const startMin = dayStart
-      ? Math.max(0, Math.min(1425, Math.floor((w.startedAt.getTime() - dayStart.getTime()) / 60000)))
-      : null;
-    const endMin = dayStart
-      ? Math.max(
-          Math.min(1440, (startMin ?? 0) + 1),
-          Math.min(1440, Math.ceil(((w.endedAt ?? now).getTime() - dayStart.getTime()) / 60000))
-        )
-      : null;
-    const actual = w.endedAt != null ? w.minutes : minutes;
-    const breakdown = normalizeEffortBreakdown(w.effortBreakdown, w, actual, startMin, endMin);
-    if (!matchesBreakdownFilters(breakdown, filters)) continue;
-    entries.push({
-      id: w.id,
-      source: "REQUEST",
-      date,
-      minutes: actual,
-      title: w.request.title,
-      refId: w.requestId,
-      note: w.note,
-      startedAt: w.startedAt.toISOString(),
-      endedAt: w.endedAt?.toISOString() ?? null,
-      startMin,
-      endMin,
-      number: w.request.number,
-      excludeFromWorkHours: false,
-      effortBreakdown: breakdown,
-    });
+  if (includeTaskSet.size === 0 && allowedTaskSet === null) {
+    for (const w of workLogs) {
+      const date = workLogDayKey(w.startedAt, w.endedAt);
+      if (date < fromKey || date > toKey) continue;
+      const minutes =
+        w.endedAt != null
+          ? w.minutes
+          : Math.max(0, Math.floor((now.getTime() - w.startedAt.getTime()) / 60000));
+      if (minutes <= 0 && w.endedAt == null) continue;
+      const dayStart = istDateFromString(date);
+      const startMin = dayStart
+        ? Math.max(0, Math.min(1425, Math.floor((w.startedAt.getTime() - dayStart.getTime()) / 60000)))
+        : null;
+      const endMin = dayStart
+        ? Math.max(
+            Math.min(1440, (startMin ?? 0) + 1),
+            Math.min(1440, Math.ceil(((w.endedAt ?? now).getTime() - dayStart.getTime()) / 60000))
+          )
+        : null;
+      const actual = w.endedAt != null ? w.minutes : minutes;
+      const durationMinutes =
+        startMin !== null && endMin !== null && endMin > startMin ? endMin - startMin : actual;
+      const breakdown = normalizeEffortBreakdown(w.effortBreakdown, w, actual, startMin, endMin);
+      if (!matchesBreakdownFilters(breakdown, filters)) continue;
+      entries.push({
+        id: w.id,
+        source: "REQUEST",
+        date,
+        minutes: actual,
+        durationMinutes,
+        title: w.request.title,
+        refId: w.requestId,
+        note: w.note,
+        startedAt: w.startedAt.toISOString(),
+        endedAt: w.endedAt?.toISOString() ?? null,
+        startMin,
+        endMin,
+        number: w.request.number,
+        excludeFromWorkHours: false,
+        effortBreakdown: breakdown,
+      });
+    }
   }
 
   for (const l of taskLogs) {
+    if (allowedTaskSet !== null && !allowedTaskSet.has(l.taskId)) continue;
+    if (
+      includeTaskSet.size > 0 &&
+      !includeTaskSet.has(l.taskId) &&
+      !(l.task.parentTaskId && includeTaskSet.has(l.task.parentTaskId))
+    ) {
+      continue;
+    }
     let date = "";
     if (l.logDate) date = istDateKey(l.logDate);
     else if (/^\d{4}-\d{2}-\d{2}$/.test(l.periodKey)) date = l.periodKey;
@@ -257,6 +359,10 @@ export async function loadPersonHours(options: {
       if (excludeNonWork) continue;
     }
     if (excludeTaskSet.has(l.taskId)) continue;
+    const durationMinutes =
+      l.startMin !== null && l.endMin !== null && l.endMin > l.startMin
+        ? l.endMin - l.startMin
+        : l.minutes;
     const breakdown = normalizeEffortBreakdown(l.effortBreakdown, l, l.minutes, l.startMin, l.endMin);
     if (!matchesBreakdownFilters(breakdown, filters)) continue;
     entries.push({
@@ -264,6 +370,7 @@ export async function loadPersonHours(options: {
       source: "TASK",
       date,
       minutes: l.minutes,
+      durationMinutes,
       title: l.task.title,
       refId: l.taskId,
       note: l.note,
@@ -423,18 +530,24 @@ export type HoursCalendarDay = {
   entries: HoursEntry[];
 };
 
-/** Month grid (IST) of a person's request + task hours. */
+/** Month grid (IST) of a person's request + task hours, supporting all Effort filters. */
 export async function loadHoursCalendar(options: {
   userId: string;
   month: string; // YYYY-MM
+  filters?: HoursFilters;
 }): Promise<{
   month: string;
   userId: string;
   days: HoursCalendarDay[];
   monthMinutes: number;
   monthMinutesLabel: string;
+  monthDurationMinutes: number;
+  monthDurationLabel: string;
   requestMinutes: number;
   taskMinutes: number;
+  nonWorkMinutes: number;
+  breakdown: BreakdownTotals;
+  availableTasks: PersonHoursSummary["availableTasks"];
 }> {
   const [y, m] = options.month.split("-").map((n) => parseInt(n, 10));
   if (!y || !m) {
@@ -444,142 +557,58 @@ export async function loadHoursCalendar(options: {
       days: [],
       monthMinutes: 0,
       monthMinutesLabel: fmtMinutes(0),
+      monthDurationMinutes: 0,
+      monthDurationLabel: fmtMinutes(0),
       requestMinutes: 0,
       taskMinutes: 0,
+      nonWorkMinutes: 0,
+      breakdown: emptyBreakdownTotals(),
+      availableTasks: [],
     };
   }
-  const first = `${options.month}-01`;
-  const nextY = m === 12 ? y + 1 : y;
-  const nextM = m === 12 ? 1 : m + 1;
-  const nextFirst = `${nextY}-${String(nextM).padStart(2, "0")}-01`;
-  // Window covers the full month in IST.
-  const fromUtc = istDateFromString(first) ?? new Date(Date.UTC(y, m - 1, 1));
-  const toUtc = new Date((istDateFromString(nextFirst)?.getTime() ?? Date.UTC(nextY, nextM - 1, 1)) - 1);
+  const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const fromKey = `${options.month}-01`;
+  const toKey = `${options.month}-${String(lastDay).padStart(2, "0")}`;
 
-  const [workLogs, taskLogs] = await Promise.all([
-    prisma.workLog.findMany({
-      where: {
-        pocId: options.userId,
-        OR: [
-          { endedAt: { gte: fromUtc, lte: toUtc } },
-          { endedAt: null, startedAt: { gte: fromUtc, lte: toUtc } },
-        ],
-      },
-      include: { request: { select: { id: true, number: true, title: true } } },
-    }),
-    prisma.recurringTaskLog.findMany({
-      where: {
-        userId: options.userId,
-        status: "COMPLETED",
-        minutes: { gt: 0 },
-        OR: [
-          { logDate: { gte: fromUtc, lte: toUtc } },
-          {
-            AND: [
-              { logDate: null },
-              { periodKey: { gte: first.slice(0, 7), lte: first.slice(0, 7) } },
-            ],
-          },
-        ],
-      },
-      include: {
-        task: {
-          select: {
-            id: true,
-            title: true,
-            parentTaskId: true,
-            parentTask: { select: { id: true, title: true } },
-          },
-        },
-      },
-    }),
-  ]);
+  const summary = await loadPersonHours({
+    userId: options.userId,
+    from: fromKey,
+    to: toKey,
+    limitEntries: 2000,
+    filters: options.filters,
+  });
 
   const dayMap = new Map<string, HoursCalendarDay>();
-  const ensure = (date: string) => {
-    let d = dayMap.get(date);
-    if (!d) {
-      d = { date, requestMinutes: 0, taskMinutes: 0, totalMinutes: 0, entries: [] };
-      dayMap.set(date, d);
-    }
-    return d;
-  };
-
-  const now = new Date();
-  for (const w of workLogs) {
-    const date = workLogDayKey(w.startedAt, w.endedAt);
-    if (!date.startsWith(options.month)) continue;
-    const minutes =
-      w.endedAt != null
-        ? w.minutes
-        : Math.max(1, Math.floor((now.getTime() - w.startedAt.getTime()) / 60000));
-    const day = ensure(date);
-    day.requestMinutes += minutes;
-    day.totalMinutes += minutes;
-    day.entries.push({
-      id: w.id,
-      source: "REQUEST",
-      date,
-      minutes,
-      title: w.request.title,
-      refId: w.requestId,
-      note: w.note,
-      startedAt: w.startedAt.toISOString(),
-      endedAt: w.endedAt?.toISOString() ?? null,
-      number: w.request.number,
-    });
-  }
-
-  for (const l of taskLogs) {
-    let date = "";
-    if (l.logDate) date = istDateKey(l.logDate);
-    else if (/^\d{4}-\d{2}-\d{2}$/.test(l.periodKey)) date = l.periodKey;
-    else if (l.periodKey.slice(0, 7) === options.month) {
-      // Attribute multi-day period logs to the scheduled day if we have one —
-      // skip without logDate rather than smear across the month.
-      continue;
-    }
-    if (!date || !date.startsWith(options.month)) continue;
-    const day = ensure(date);
-    day.taskMinutes += l.minutes;
-    day.totalMinutes += l.minutes;
-    day.entries.push({
-      id: `${l.taskId}:${l.periodKey}`,
-      source: "TASK",
-      date,
-      minutes: l.minutes,
-      title: l.task.title,
-      refId: l.taskId,
-      note: l.note,
-      periodKey: l.periodKey,
-      status: l.status,
-      parentTaskId: l.task.parentTaskId ?? null,
-      parentTaskTitle: l.task.parentTask?.title ?? null,
-    });
+  for (const d of summary.byDay) {
+    dayMap.set(d.date, d);
   }
 
   // Fill empty days so the grid is complete.
   const days: HoursCalendarDay[] = [];
-  const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  let monthDurationMinutes = 0;
   for (let d = 1; d <= lastDay; d++) {
     const key = `${options.month}-${String(d).padStart(2, "0")}`;
-    days.push(
-      dayMap.get(key) ?? { date: key, requestMinutes: 0, taskMinutes: 0, totalMinutes: 0, entries: [] }
-    );
+    const day =
+      dayMap.get(key) ?? { date: key, requestMinutes: 0, taskMinutes: 0, totalMinutes: 0, entries: [] };
+    for (const e of day.entries) {
+      monthDurationMinutes += e.durationMinutes ?? e.minutes;
+    }
+    days.push(day);
   }
-
-  const monthMinutes = days.reduce((s, d) => s + d.totalMinutes, 0);
-  const requestMinutes = days.reduce((s, d) => s + d.requestMinutes, 0);
-  const taskMinutes = days.reduce((s, d) => s + d.taskMinutes, 0);
 
   return {
     month: options.month,
     userId: options.userId,
     days,
-    monthMinutes,
-    monthMinutesLabel: fmtMinutes(monthMinutes),
-    requestMinutes,
-    taskMinutes,
+    monthMinutes: summary.totalMinutes,
+    monthMinutesLabel: fmtMinutes(summary.totalMinutes),
+    monthDurationMinutes,
+    monthDurationLabel: fmtMinutes(monthDurationMinutes),
+    requestMinutes: summary.requestMinutes,
+    taskMinutes: summary.taskMinutes,
+    nonWorkMinutes: summary.nonWorkMinutes,
+    breakdown: summary.breakdown,
+    availableTasks: summary.availableTasks,
   };
 }
 

@@ -113,6 +113,7 @@ export function HoursSummaryClient({
   const [from, setFrom] = useState(initialFrom || "");
   const [to, setTo] = useState(initialTo || "");
   const [excludeNonWork, setExcludeNonWork] = useState(true);
+  const [includeTaskIds, setIncludeTaskIds] = useState<string[]>([]);
   const [excludeTaskIds, setExcludeTaskIds] = useState<string[]>([]);
   const [dayType, setDayType] = useState("");
   const [location, setLocation] = useState("");
@@ -137,6 +138,7 @@ export function HoursSummaryClient({
       if (from) qs.set("from", from);
       if (to) qs.set("to", to);
       qs.set("excludeNonWork", excludeNonWork ? "1" : "0");
+      if (includeTaskIds.length > 0) qs.set("includeTaskIds", includeTaskIds.join(","));
       if (excludeTaskIds.length > 0) qs.set("excludeTaskIds", excludeTaskIds.join(","));
       if (dayType) qs.set("dayType", dayType);
       if (location) qs.set("location", location);
@@ -155,7 +157,7 @@ export function HoursSummaryClient({
       setLoading(false);
       setBusy(false);
     }
-  }, [userId, from, to, excludeNonWork, excludeTaskIds, dayType, location, timing]);
+  }, [userId, from, to, excludeNonWork, includeTaskIds, excludeTaskIds, dayType, location, timing]);
 
   const exportQs = (() => {
     const qs = new URLSearchParams();
@@ -163,6 +165,7 @@ export function HoursSummaryClient({
     if (from) qs.set("from", from);
     if (to) qs.set("to", to);
     qs.set("excludeNonWork", excludeNonWork ? "1" : "0");
+    if (includeTaskIds.length > 0) qs.set("includeTaskIds", includeTaskIds.join(","));
     if (excludeTaskIds.length > 0) qs.set("excludeTaskIds", excludeTaskIds.join(","));
     if (dayType) qs.set("dayType", dayType);
     if (location) qs.set("location", location);
@@ -277,6 +280,28 @@ export function HoursSummaryClient({
           />
         </div>
         {data?.availableTasks && data.availableTasks.length > 0 && (
+          <div className="w-60 space-y-1">
+            <Label className="text-[11px]">Filter by task(s)</Label>
+            <SearchableSelect
+              value=""
+              onValueChange={(id) => {
+                if (id && !includeTaskIds.includes(id)) {
+                  setIncludeTaskIds((prev) => [...prev, id]);
+                }
+              }}
+              options={data.availableTasks
+                .filter((t) => !includeTaskIds.includes(t.id))
+                .map((t) => ({
+                  value: t.id,
+                  label: `${t.parentTaskTitle ? `${t.parentTaskTitle} › ` : ""}${t.title}${t.excludeFromWorkHours ? " (Break)" : ""}`,
+                }))}
+              placeholder="+ Select task…"
+              searchPlaceholder="Search tasks to include..."
+              className="h-9 text-xs"
+            />
+          </div>
+        )}
+        {data?.availableTasks && data.availableTasks.length > 0 && (
           <div className="w-56 space-y-1">
             <Label className="text-[11px]">Exclude specific task</Label>
             <SearchableSelect
@@ -296,6 +321,34 @@ export function HoursSummaryClient({
               searchPlaceholder="Search tasks to exclude..."
               className="h-9 text-xs"
             />
+          </div>
+        )}
+        {includeTaskIds.length > 0 && (
+          <div className="flex w-full flex-wrap items-center gap-1.5 pt-1">
+            <span className="text-[11px] text-muted-foreground">Showing tasks:</span>
+            {includeTaskIds.map((tid) => {
+              const t = data?.availableTasks?.find((x) => x.id === tid);
+              return (
+                <Badge key={tid} variant="default" className="gap-1 pr-1 text-[11px] font-normal">
+                  {t?.parentTaskTitle ? `${t.parentTaskTitle} › ` : ""}
+                  {t?.title ?? tid}
+                  <button
+                    type="button"
+                    onClick={() => setIncludeTaskIds((prev) => prev.filter((x) => x !== tid))}
+                    className="rounded-full p-0.5 hover:bg-primary-foreground/20"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </Badge>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => setIncludeTaskIds([])}
+              className="text-[11px] text-primary hover:underline"
+            >
+              Clear tasks
+            </button>
           </div>
         )}
         {excludeTaskIds.length > 0 && (
